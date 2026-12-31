@@ -1,4 +1,4 @@
-// The menu's ring and the hand closed round it, traced from the user's picture (docs/estilo-portada.png): a round purple ring with a glint, held from a post at its right; and the hand as it is drawn there, its lit parts and its shades each a flat shape, some behind the ring and some in front: it is only ever seen from there.
+// The menu's ring and the hand closed round it, traced from the user's picture (dev/docs/estilo-portada.png): a round purple ring with a glint, held from a post at its right; and the hand as it is drawn there, its lit parts and its shades each a flat shape, some behind the ring and some in front: it is only ever seen from there.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { inked, painted } from './speed.ts';

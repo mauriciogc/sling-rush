@@ -15,7 +15,7 @@
 
 .slab .marks { position: absolute; left: 0; top: 0; width: calc(92 * var(--u)); }
 
-.slab .all { position: absolute; inset: 0 0 calc(9 * var(--u)) calc(11 * var(--u)); display: flex; flex-direction: column; justify-content: center; }
+.slab .all { position: absolute; inset: 0 0 calc(9 * var(--u)) max(calc(11 * var(--u)), env(safe-area-inset-left)); display: flex; flex-direction: column; justify-content: center; }
 .slab .logo { height: calc(20 * var(--u)); }
 .slab h1 { position: relative; align-self: start; margin: 0 0 calc(5 * var(--u)); font-size: calc(var(--size) * var(--u)); line-height: 1.05; font-weight: 700; white-space: nowrap; transform: rotate(-5deg); transform-origin: left bottom; }
 .slab.on h1 { animation: slam 0.32s 0.12s cubic-bezier(.3,1.5,.5,1) both; }
@@ -45,7 +45,7 @@
 
 kbd { display: inline-block; box-sizing: border-box; min-width: 1.75em; margin-right: 0.25em; padding: 0.1em 0.4em; border: 0.11em solid; border-radius: 0.4em; font: inherit; text-align: center; }
 kbd svg { width: 0.75em; height: 0.75em; fill: currentColor; }
-html:not([data-by=pad]) kbd.p, html[data-by=pad] kbd.k { display: none; }
+html:not([data-by=pad]) kbd.p, html[data-by=pad] kbd.k, html[data-by=touch] :is(kbd, .help span:not(.back-to)) { display: none; }
 .slab button kbd { margin: 0; font-size: calc(2.8 * var(--u)); }
 .slab .help { position: absolute; left: calc(9 * var(--u)); bottom: calc(4 * var(--u)); display: flex; gap: calc(4 * var(--u)); }
 .slab .help { font-size: max(11px, calc(2.4 * var(--u))); color: #b9c4e6; }

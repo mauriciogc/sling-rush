@@ -18,13 +18,13 @@ export const CANYON = {
   shade: [0.62, 0.47, 0.45], // × what is not in the sun
 };
 export type World = typeof CANYON;
-/** The sections made for speed (docs/estilo-salida.png): graphite, petrol; its ivory and copper in speed.ts. */
+/** The sections made for speed (dev/docs/estilo-salida.png): graphite, petrol; its ivory and copper in speed.ts. */
 export const SPEED: World = {
   floor: 0x5c567c, floorDark: 0x554f74, floorLine: 0x9d90c2, wall: 0x0a6a72, wallDark: 0x07474f, wallLine: 0x232b48,
   ...AIR,
   shade: [0.7, 0.66, 0.8],
 };
-/** The sections of obstacles, a fortress (docs/estilos-base.png, bottom left): sand and cream stone, lavender in the shade; its cloth, wood and gold in speed.ts, with the rest of the paints. */
+/** The sections of obstacles, a fortress (dev/docs/estilos-base.png, bottom left): sand and cream stone, lavender in the shade; its cloth, wood and gold in speed.ts, with the rest of the paints. */
 export const FORT: World = {
   floor: 0xf0c68d, floorDark: 0xe9bc82, floorLine: 0xbd8f72, wall: 0xb3a5c4, wallDark: 0x8d80a8, wallLine: 0x6f6391,
   ...AIR,

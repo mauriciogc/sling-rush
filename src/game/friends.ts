@@ -69,7 +69,7 @@ export class Friends {
 
   constructor(game: Stage) {
     this.game = game;
-    if (!sessionStorage.getItem(ME_KEY)) sessionStorage.setItem(ME_KEY, crypto.randomUUID());
+    if (!sessionStorage.getItem(ME_KEY)) sessionStorage.setItem(ME_KEY, Array.from(crypto.getRandomValues(new Uint32Array(4)), (x) => x.toString(36)).join('-'));
     // (opened by scripts/amigos.ts with the password in the address, and the one the others come in by: kept, and out of sight)
     const [, given, shared] = /^#clave=(\w+)&en=(https:\/\/[a-z0-9-]+\.trycloudflare\.com)$/.exec(location.hash) ?? [];
     if (given && location.hostname === '127.0.0.1') localStorage.setItem(KEY, given), sessionStorage.setItem(SHARED, shared), history.replaceState(null, '', location.pathname + location.search);

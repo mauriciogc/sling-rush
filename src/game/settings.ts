@@ -22,7 +22,9 @@ function saved(): Partial<Record<Name, string>> {
   }
 }
 const was = saved();
-export const settings = Object.fromEntries(NAMES.map((n) => [n, was[n]! in can(n) ? was[n] : Object.keys(can(n))[0]])) as Values;
+/** How each comes: the first; on a phone, the light picture. */
+const comes = (n: Name): string => (n === 'image' && matchMedia('(pointer: coarse)').matches ? 'light' : Object.keys(can(n))[0]);
+export const settings = Object.fromEntries(NAMES.map((n) => [n, was[n]! in can(n) ? was[n] : comes(n)])) as Values;
 
 /** What a hard blow shakes, and the s it is shown for on choosing how much (a real one is gone too soon to compare). */
 export const BLOW = 0.5, SHOWN = 0.5;

@@ -1,0 +1,19 @@
+{
+  "id": "./",
+  "name": "Sling Rush",
+  "short_name": "Sling Rush",
+  "description": "Carreras locas cuesta abajo: una bolita suave con cara rueda, salta y esquiva trampas por pistas flotantes.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#14c6fb",
+  "theme_color": "#1b2649",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icons/192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

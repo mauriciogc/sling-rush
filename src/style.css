@@ -1,6 +1,6 @@
 @import './panel.css';
-html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe3e6; }
-#game { display: block; width: 100vw; height: 100vh; outline: none; }
+html, body { margin: 0; overscroll-behavior: none; height: 100%; overflow: hidden; background: #dfe3e6; }
+#game { display: block; width: 100vw; height: 100dvh; outline: none; }
 /* The race's: time and place, the way along the logo's trail, speed, the power. */
 #hud { position: fixed; inset: 0; pointer-events: none; color: var(--cream); font: 600 calc(4.6 * var(--u)) / 1.2 Kanit, sans-serif; user-select: none; }
 #hud[hidden] { display: none; }
@@ -36,6 +36,29 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe3e6; }
 /* With the panel in: the plates to the other side, the rest away. */
 #hud.paused .plates { left: auto; right: calc(3.4 * var(--u)); }
 #hud.paused :is(.way, .speed, .note, .big), #hud.ended > :not(.slab) { display: none; }
+
+/* With the fingers (touch.ts): all of the screen is for the thumbs, and the power's badge is a button. */
+#game { touch-action: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.touch { inset: 0; }
+html:not([data-by=touch]) .touch { display: none; }
+.touch .stick { position: absolute; left: -58px; top: -58px; width: 116px; height: 116px; box-sizing: border-box; border: 4px solid #fffaf088; border-radius: 50%; pointer-events: none; }
+.touch .stick[hidden] { display: none; }
+.touch .stick i { position: absolute; left: 29px; top: 29px; width: 50px; height: 50px; border-radius: 50%; background: #fffaf0b0; }
+.touch .key { position: absolute; pointer-events: auto; touch-action: none; display: grid; place-items: center; border-radius: 50%; background: #1b2649d0; color: var(--cream); }
+.touch .key svg { width: 58%; fill: currentColor; }
+.touch .key:active { background: var(--gold); color: var(--navy); }
+.touch .hand { right: calc(214px + env(safe-area-inset-right)); bottom: 22px; width: 78px; height: 78px; }
+.touch .stop { right: calc(16px + env(safe-area-inset-right)); top: 12px; width: 48px; height: 48px; }
+html[data-by=touch] #hud .power { right: calc(18px + env(safe-area-inset-right)); bottom: 172px; pointer-events: auto; touch-action: none; }
+/* (it takes a finger that lands beside it, or that would be a jump; and never its icon does, which is swapped for another under the finger) */
+html[data-by=touch] #hud .power::after { content: ''; position: absolute; inset: -20px -23px -24px -34px; }
+html[data-by=touch] #hud .power * { pointer-events: none; }
+html[data-by=touch] #hud .power span { display: none; }
+#hud.paused :is(.touch, .power) { display: none; }
+html[data-by=touch] #hud:not(.paused) .plates, html[data-by=touch] #hud .speed { left: calc(3.4 * var(--u) + env(safe-area-inset-left)); }
+@media (orientation: portrait) and (pointer: coarse) {
+  body::after { content: 'Gira tu celular'; position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; background: #1b2649; color: #fffaf0; font: 700 34px Kanit, sans-serif; }
+}
 
 /* dev.html only: the knobs' tab, on the edge */
 .dev-tab { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 1002; padding: 12px 5px; border: 0; border-radius: 6px 0 0 6px; background: #1f1f1f; color: #ebebeb; font: 600 12px system-ui, sans-serif; writing-mode: vertical-rl; cursor: pointer; opacity: 0.55; }

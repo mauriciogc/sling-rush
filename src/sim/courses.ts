@@ -211,7 +211,7 @@ for (const lat of [-5.2, 5.2]) cannons.push({ in: 'Cañones', at: 62, lat, kind:
 cannons.push({ in: 'Cañones', at: 232, kind: 'cannon', r: 2.7, range: 110, to: 0 });
 for (const from of [84, 256]) for (let row = 0; row < 4; row++) for (let k = -2; k <= 2; k++) if (row % 2 === 0 || k < 2) cannons.push({ in: 'Cañones', at: from + row * 14, lat: k * 4.4 + (row % 2 ? 2.2 : 0), kind: 'pin', r: 0.7 });
 
-// the capsules: only where nothing else happens, ~30 m or more before the next trap; each row its own section's (docs/aros-y-capsulas.md).
+// the capsules: only where nothing else happens, ~30 m or more before the next trap; each row its own section's (dev/docs/aros-y-capsulas.md).
 // Four abreast, the middle ones so many metres from the centre and the others as far apart: at 2.4, however you come you get one
 const capsules: Placed<TrapIn>[] = ([['Rampa', 160], ['Plataformas', 27], [TORRENT, 1060], ['Hongos', 34], [HUMPS, 615], [STORM, 1165], ['Flechas', 183, 5.2], [SLOPE, 60], [DIVE, 960], ['Cañones', 26], [SOAR, 827]] as [string, number, number?][])
   .flatMap(([at, m, apart = 2.4]) => [-3, -1, 1, 3].map((k) => ({ in: at, at: m, lat: k * apart, kind: 'capsule' as const })));
@@ -530,7 +530,7 @@ export const TEST_COURSE: Course = {
 
 /** Every section, by itself, as it is in the test course. */
 export const PIECES: Piece[] = TEST_COURSE.stretches.flatMap((x) => (x.name ? [cut(TEST_COURSE, x.name)] : []));
-/** Every section by its seed. Those with a recipe have variants; the rest give the original whatever the seed (docs/semillas.md). */
+/** Every section by its seed. Those with a recipe have variants; the rest give the original whatever the seed (dev/docs/semillas.md). */
 const RECIPES: Record<string, { kinds: readonly string[]; kind: (seed: number) => string; make: (original: Piece, seed: number) => Piece }> = {
   Rodillo: { kinds: LOGS, kind: logsKind, make: logs },
   [STORM]: { kinds: STORMS, kind: stormKind, make: storms },

@@ -19,6 +19,7 @@ import { Fluff, type Act } from './fluff.ts';
 import { Hud } from './hud.ts';
 import { AGAIN, GO, OUT, SLIDERS, type Choice } from './panel.ts';
 import { Controls, Picks } from './input.ts';
+import { Touch } from './touch.ts';
 import { adjust, BLOW, points, settings, shaken, SHOWN } from './settings.ts';
 import { Loader, placeOf, type Place } from './loader.ts';
 import { Menu } from './menu.ts';
@@ -161,6 +162,7 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.setPixelRatio(points());
     this.hud = new Hud((this.hudRoot = hud));
+    this.controls.touch = new Touch(hud, () => !this.over && !this.paused && !this.menu?.on && this.pause(true));
     const size = () => {
       this.renderer.setSize(innerWidth, innerHeight, false);
       this.camera.aspect = innerWidth / innerHeight;

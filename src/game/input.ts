@@ -1,11 +1,16 @@
-// Keyboard and pad into the ball's Input. Presses of the menu keys are latched until read.
+// Keyboard, pad and fingers (touch.ts) into the ball's Input. Presses of the menu keys are latched until read.
 import type { Input } from '../sim/race.ts';
+import type { Touch } from './touch.ts';
 
 export type Action = 'restart' | 'back' | 'pause' | 'menu' | 'no';
 const KEYS: Record<string, Action> = { KeyR: 'restart', KeyT: 'back', Escape: 'pause', KeyP: 'pause', KeyM: 'menu' };
 const PAD: Record<number, Action> = { 3: 'restart', 8: 'back', 9: 'pause', 1: 'no' }; // (B: only with the panel in; racing it is the power)
 
+/** (a page with neither https nor localhost, as a phone's over the wifi, has no pads to ask for) */
+const padOn = () => navigator.getGamepads?.().find((p) => p?.connected);
+
 export class Controls {
+  touch: Touch | null = null;
   /** Dev: only what comes from there, for two at the same machine, a window each. */
   only: 'keys' | 'pad' | null = null;
   private down = new Set<string>();
@@ -27,7 +32,7 @@ export class Controls {
 
   /** Held: a look back (C; the right stick pressed in). */
   get behind(): boolean {
-    return this.down.has('KeyC') || (navigator.getGamepads().find((p) => p?.connected)?.buttons[11]?.value ?? 0) > 0.5;
+    return this.down.has('KeyC') || (padOn()?.buttons[11]?.value ?? 0) > 0.5;
   }
   took(a: Action): boolean {
     return this.pressed.delete(a);
@@ -36,6 +41,7 @@ export class Controls {
   /** Forgets what was pressed. */
   forget(): void {
     this.pressed.clear();
+    this.touch?.forget();
   }
 
   /** What chose in the panel doesn't jump nor use the power as the race goes on. */
@@ -46,9 +52,10 @@ export class Controls {
   }
 
   read(): Input {
+    if (this.touch?.on && !this.only) return this.touch.read();
     const k = (...c: string[]) => (this.only !== 'pad' && c.some((x) => this.down.has(x)) ? 1 : 0);
     let throttle = k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'), steer = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), jump = !!k('Space'), grab = !!k('ShiftLeft', 'ShiftRight', 'KeyE'), use = !!k('KeyQ', 'KeyF', 'Enter'), lift = -throttle; // (as a plane's: W down, S up)
-    const pad = this.only === 'keys' ? null : navigator.getGamepads().find((p) => p?.connected);
+    const pad = this.only === 'keys' ? null : padOn();
     if (pad) {
       const dead = (v: number) => (Math.abs(v) < 0.15 ? 0 : v), raw = (i: number) => pad.buttons[i]?.value ?? 0, b = (i: number) => (this.hushed.has(i) ? 0 : raw(i));
       for (const i of this.hushed) if (raw(i) <= 0.5) this.hushed.delete(i);
@@ -86,7 +93,7 @@ export class Picks {
   }
   /** Every frame, also with nothing to choose: what was held from before doesn't choose (`on`). */
   pad(on: boolean): void {
-    const p = navigator.getGamepads().find((x) => x?.connected), b = (i: number) => (p?.buttons[i]?.value ?? 0) > 0.5, [x = 0, y = 0] = p?.axes ?? [];
+    const p = padOn(), b = (i: number) => (p?.buttons[i]?.value ?? 0) > 0.5, [x = 0, y = 0] = p?.axes ?? [];
     for (const [a, held] of [['up', b(12) || y < -0.5], ['down', b(13) || y > 0.5], ['left', b(14) || x < -0.5], ['right', b(15) || x > 0.5], ['yes', b(0)], ['start', b(9)], ['no', b(1)]] as [string, boolean][]) {
       if (!held) this.pressed.delete(a);
       else if (!this.pressed.has(a)) this.pressed.add(a), on && this.act(a);

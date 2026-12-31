@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "celular": "vite --host",
     "amigos": "node scripts/amigos.ts",
     "check": "tsc -p . && tsc -p src/cloud",
-    "lab": "node scripts/lab.ts",
+    "lab": "node dev/scripts/lab.ts",
     "build": "npm run check && vite build"
   },
   "dependencies": {
