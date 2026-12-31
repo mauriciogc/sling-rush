@@ -1,0 +1,73 @@
+/* The slanted panel (panel.ts): menu, pause and result; and what the race's clock shares with it. All of it is measured in --u, a hundredth of the window's height, or less in a narrow one. */
+/* (the logo's letter, thinner, and only the signs of Spanish: the logo itself is a drawing. The 700 is for titles, and its ¡ and ¿ are moved up to stand as tall as the letters) */
+@font-face { font-family: Kanit; font-weight: 600; src: url('./logo/Kanit-SemiBoldItalic.woff2'); font-display: block; }
+@font-face { font-family: Kanit; font-weight: 700; src: url('./logo/Kanit-BoldItalic.woff2'); font-display: block; }
+:root { --u: max(3.4px, min(1vh, 0.6vw)); --navy: #1b2649; --plate: #324274; --ink: #111935; --cream: #fffaf0; --gold: #ffc21f; --orange: #ff8a1f; --purple: #4a2a86; }
+
+.slab { position: absolute; inset: 0 auto 0 0; width: calc(92 * var(--u)); font: 600 calc(4 * var(--u)) / 1.2 Kanit, sans-serif; color: var(--cream); -webkit-text-stroke: 0; user-select: none; pointer-events: none; visibility: hidden; transform: translateX(-112%); transition: transform 0.2s cubic-bezier(.5,0,.9,.6), visibility 0s 0.2s; }
+.slab.on { visibility: visible; transform: none; transition: transform 0.25s cubic-bezier(.2,.9,.3,1); }
+/* its edge: a shade, two bands and the panel itself, each on top of the last */
+.slab .back i { position: absolute; inset: 0 auto 0 0; width: calc(100% + var(--more) * var(--u)); clip-path: polygon(0 0, 100% 0, calc(100% - 30 * var(--u)) 100%, 0 100%); }
+.slab .back i:nth-child(1) { --more: 6; background: #11193566; }
+.slab .back i:nth-child(2) { --more: 2.9; background: var(--gold); }
+.slab .back i:nth-child(3) { --more: 1.4; background: var(--orange); }
+.slab .back i:nth-child(4) { --more: 0; background: linear-gradient(166deg, #263461 0 27%, #202c55 27.1% 52%, var(--navy) 52.1% 80%, #172040 80.1%); }
+
+.slab .marks { position: absolute; left: 0; top: 0; width: calc(92 * var(--u)); }
+
+.slab .all { position: absolute; inset: 0 0 calc(9 * var(--u)) calc(11 * var(--u)); display: flex; flex-direction: column; justify-content: center; }
+.slab .logo { height: calc(20 * var(--u)); }
+.slab h1 { position: relative; align-self: start; margin: 0 0 calc(5 * var(--u)); font-size: calc(var(--size) * var(--u)); line-height: 1.05; font-weight: 700; white-space: nowrap; transform: rotate(-5deg); transform-origin: left bottom; }
+.slab.on h1 { animation: slam 0.32s 0.12s cubic-bezier(.3,1.5,.5,1) both; }
+@keyframes slam { from { opacity: 0; transform: rotate(-5deg) scale(1.7); } }
+.slab h1::before { content: attr(data-text); position: absolute; left: 0; top: 0; -webkit-text-stroke: 0.14em var(--ink); text-shadow: -0.07em 0.08em 0 var(--purple); }
+.slab h1 span { position: relative; padding-right: 0.1em; background: linear-gradient(calc(180deg - 0.3deg * var(--size)), var(--cream) 61%, var(--gold) 61.5%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* (the gold rises as much in a long word as in a short one) */
+/* the logo's trail under it, and its streaks behind */
+.slab h1::after { content: ''; position: absolute; left: -0.5em; right: -0.25em; bottom: -0.16em; height: 0.15em; background: linear-gradient(var(--gold) 55%, var(--orange) 55%); clip-path: polygon(0 60%, 100% 0, 97% 100%); }
+.slab h1 u { position: absolute; z-index: -1; right: 96%; height: 0.08em; background: var(--purple); clip-path: polygon(0 100%, 12% 0, 100% 0, 100% 100%); }
+.slab h1 u:nth-of-type(1) { top: 0.32em; width: 0.5em; }
+.slab h1 u:nth-of-type(2) { top: 0.52em; width: 0.8em; }
+.slab h1 u:nth-of-type(3) { top: 0.72em; width: 0.4em; }
+
+.slab .choices { display: grid; justify-items: start; gap: calc(2 * var(--u)); }
+.slab button { all: unset; position: relative; z-index: 0; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; width: calc(56 * var(--u)); height: calc(9.6 * var(--u)); padding: 0 calc(4 * var(--u)) 0 calc(5 * var(--u)); font-size: calc(5 * var(--u)); white-space: nowrap; cursor: pointer; pointer-events: auto; transition: transform 0.16s cubic-bezier(.3,1.5,.5,1); }
+.slab button::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: calc(1.1 * var(--u)); background: var(--plate); box-shadow: 0 calc(0.7 * var(--u)) 0 var(--ink); transform: skewX(-13deg); }
+.slab button em { flex: none; width: calc(6.4 * var(--u)); height: calc(6.4 * var(--u)); margin-right: calc(3 * var(--u)); fill: currentColor; }
+.slab button b { flex: 1; font-weight: inherit; }
+.slab button em svg, .slab .bars { display: block; }
+/* (instead of its key) */
+.slab .bars { width: calc(6.6 * var(--u)); fill: currentColor; animation: bars 0.2s cubic-bezier(.3,1.5,.5,1); }
+@keyframes bars { from { opacity: 0; transform: translateX(-60%); } }
+.slab button.on kbd, .slab button:not(.on) .bars { display: none; }
+.slab button.on { color: var(--navy); transform: translateX(calc(2.5 * var(--u))); }
+.slab button.on::before { background: var(--gold); box-shadow: inset 0 calc(-0.8 * var(--u)) 0 #e38b17, 0 calc(0.7 * var(--u)) 0 var(--ink); }
+
+kbd { display: inline-block; box-sizing: border-box; min-width: 1.75em; margin-right: 0.25em; padding: 0.1em 0.4em; border: 0.11em solid; border-radius: 0.4em; font: inherit; text-align: center; }
+kbd svg { width: 0.75em; height: 0.75em; fill: currentColor; }
+html:not([data-by=pad]) kbd.p, html[data-by=pad] kbd.k { display: none; }
+.slab button kbd { margin: 0; font-size: calc(2.8 * var(--u)); }
+.slab .help { position: absolute; left: calc(9 * var(--u)); bottom: calc(4 * var(--u)); display: flex; gap: calc(4 * var(--u)); }
+.slab .help { font-size: max(11px, calc(2.4 * var(--u))); color: #b9c4e6; }
+.slab .help .back-to { color: var(--cream); cursor: pointer; pointer-events: auto; }
+.slab .how { display: grid; gap: calc(0.9 * var(--u)); width: calc(56 * var(--u)); font-size: calc(3.1 * var(--u)); }
+.slab .how p { position: relative; z-index: 0; display: flex; align-items: center; justify-content: space-between; height: calc(5.2 * var(--u)); margin: 0; padding: 0 calc(2.6 * var(--u)) 0 calc(3 * var(--u)); }
+.slab .how p::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: calc(0.8 * var(--u)); background: var(--plate); transform: skewX(-13deg); }
+.slab .how kbd { margin: 0 0 0 0.3em; font-size: 0.8em; }
+
+.slab .ask { margin: 0 0 calc(4 * var(--u)); }
+.slab .time { margin: calc(-1 * var(--u)) 0 calc(4 * var(--u)); font-size: calc(8 * var(--u)); line-height: 1.1; }
+.slab .time p { margin: 0; font-size: calc(3.4 * var(--u)); color: #b9c4e6; }
+.slab .time p.new { color: var(--gold); }
+
+/* What a setting is at, between two arrows while chosen; as wide as the longest it can say. */
+.slab .choices:has(.value) button { font-size: calc(3.7 * var(--u)); padding: 0 calc(2.4 * var(--u)) 0 calc(4 * var(--u)); }
+.slab .choices:has(.value) em { margin-right: calc(1.8 * var(--u)); }
+.slab .value { display: flex; align-items: center; color: var(--gold); }
+.slab .value i { display: grid; font-style: inherit; text-align: center; }
+.slab .value i span { grid-area: 1 / 1; visibility: hidden; }
+.slab .value i span.on { visibility: visible; }
+.slab .value svg { width: calc(1.9 * var(--u)); padding: calc(2 * var(--u)) calc(0.7 * var(--u)); fill: currentColor; visibility: hidden; }
+.slab button.on .value { color: inherit; }
+.slab button.on .value svg { visibility: visible; }
+.slab .help.full { gap: calc(2.2 * var(--u)); font-size: max(9px, calc(2.1 * var(--u))); }

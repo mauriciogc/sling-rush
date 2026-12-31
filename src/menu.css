@@ -1,0 +1,39 @@
+@import './panel.css';
+/* The title, loading and menu (menu.ts, main.ts). */
+/* While it loads: the logo, its trail growing up to the ball as it does; then it goes up to its place over the menu. The trail moves without the page's thread, busy building the course. */
+#boot { position: fixed; inset: 0; background: #14c6fb; transition: opacity 0.35s 0.1s; }
+#boot.done { opacity: 0; pointer-events: none; }
+#logo { position: fixed; left: calc(12 * var(--u)); top: calc(6 * var(--u)); width: calc(52 * var(--u)); aspect-ratio: 1762 / 749; pointer-events: none; transform: translateY(-170%); transition: transform 0.5s cubic-bezier(.3,1.25,.5,1); }
+#menu.list ~ #logo { transform: none; }
+/* (the trail sets off from it before it goes) */
+#menu.winds ~ #logo { transform: none; }
+#logo.loading { transform: translate(calc(50vw - 38 * var(--u)), calc(50vh - 6 * var(--u) - 50%)) scale(2.06) !important; }
+#logo img { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* (from the tip of the trail; the ball goes along at its end) */
+#logo .trail { transform-origin: 0.54% 68.74%; }
+/* (--got: how much of it has loaded, 0 to 1, from the script in index.html) */
+#logo.loading .trail { transform: scale(calc(0.08 + 0.86 * var(--got, 0))); }
+#logo.loading .ball { transform: translate(calc(-85% + 79.5% * var(--got, 0)), calc(20.9% - 19.54% * var(--got, 0))); }
+#logo.loading :is(.trail, .ball) { transition: transform 0.35s cubic-bezier(.2,.6,.4,1); will-change: transform; }
+#logo.starting :is(.trail, .ball) { transition: transform 1.2s cubic-bezier(.15,.7,.4,1); }
+
+#menu { position: fixed; inset: 0; overflow: hidden; pointer-events: none; font-family: Kanit, sans-serif; font-weight: 700; user-select: none; --size: min(8.4vh, 7.4vw); }
+#menu .who { color: #fffaf0; -webkit-text-stroke: 0.14em #1c2a55; paint-order: stroke fill; line-height: 1.2; white-space: nowrap; }
+#menu .who { position: absolute; left: 0; right: 0; bottom: 6%; text-align: center; font-size: max(24px, calc(var(--size) * 0.9)); transform: translateY(30vh); transition: transform 0.28s cubic-bezier(.3,1.5,.5,1); }
+#menu.pick { cursor: pointer; pointer-events: auto; }
+#menu.pick .who { transform: none; }
+/* Among the clouds, while the course is changed: all white, and wisps going up past you; moved without the page's thread, which may be busy. */
+#menu .mist { position: absolute; inset: 0; background: #fff; opacity: 0; overflow: hidden; transition: opacity 0.32s 0.1s; }
+#menu.clouds .mist { opacity: 1; transition: opacity 0.16s; }
+#menu .mist i { position: absolute; bottom: -45vh; width: 1.4vh; height: 34vh; border-radius: 1vh; background: #c9f1fc; will-change: transform; }
+#menu.clouds .mist i { animation: wisp 0.42s linear infinite; }
+@keyframes wisp { to { transform: translateY(-185vh); } }
+#menu .mist i:nth-child(1) { left: 6%; width: 1.4vh; animation-delay: -0s; }
+#menu .mist i:nth-child(2) { left: 17%; width: 0.8vh; animation-delay: -0.21s; }
+#menu .mist i:nth-child(3) { left: 26%; width: 2vh; animation-delay: -0.09s; }
+#menu .mist i:nth-child(4) { left: 38%; width: 1vh; animation-delay: -0.3s; }
+#menu .mist i:nth-child(5) { left: 49%; width: 1.5vh; animation-delay: -0.15s; }
+#menu .mist i:nth-child(6) { left: 61%; width: 0.8vh; animation-delay: -0.36s; }
+#menu .mist i:nth-child(7) { left: 72%; width: 2vh; animation-delay: -0.04s; }
+#menu .mist i:nth-child(8) { left: 83%; width: 1.2vh; animation-delay: -0.25s; }
+#menu .mist i:nth-child(9) { left: 93%; width: 1vh; animation-delay: -0.12s; }

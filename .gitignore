@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.shots/
+.DS_Store
+.lab.json
+.frames.json
+.claude/settings.local.json

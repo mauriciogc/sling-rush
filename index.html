@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sling Rush</title>
+  <meta name="description" content="Carreras locas cuesta abajo: una bolita suave con cara rueda, salta y esquiva trampas por pistas flotantes." />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/src/menu.css" />
+</head>
+<body>
+  <canvas id="game" tabindex="0"></canvas>
+  <div id="hud"></div>
+  <div id="menu"></div>
+  <div id="boot"></div>
+  <div id="logo" class="loading"><img src="/src/logo/letras.svg" alt="Sling Rush" /><img class="trail" src="/src/logo/estela.svg" alt="" /><img class="ball" src="/src/logo/bola.svg" alt="" /></div>
+  <script>
+    // The first loading: the logo's trail is what has really come down, and then starting. It runs before the game; vite.config.ts writes in what there is to download: [name, weight, and its size once unzipped if this is to download it].
+    const loading = (() => {
+      const files = [/*files*/], built = files[0].length > 2, FONT = 5e4, SLOW = 180, DOWN = 0.85; // (how much of the trail is downloading)
+      const logo = document.getElementById('logo'), got = new Map(), total = files.reduce((sum, [, weight]) => sum + weight, FONT), began = performance.now();
+      let shown = 0, down = 0;
+      const show = (k) => k > shown && logo.style.setProperty('--got', (shown = k));
+      const add = (name, weight) => {
+        down += weight - (got.get(name) ?? 0);
+        got.set(name, weight);
+        show((DOWN * down) / total);
+      };
+      show(0.01);
+      Promise.all([600, 700].map((w) => document.fonts.load(`${w} 1em Kanit`))).finally(() => add('font', FONT));
+      if (built) {
+        const read = async ([name, weight, size]) => {
+          for (;;) try {
+            const answer = await fetch(name), parts = [];
+            if (!answer.ok) throw answer;
+            let n = 0;
+            for (const body = answer.body.getReader(); ;) {
+              const { done, value } = await body.read();
+              if (done) return await new Blob(parts).text();
+              parts.push(value);
+              add(name, weight * Math.min(1, (n += value.length) / size));
+            }
+          } catch { await new Promise((r) => setTimeout(r, 1000)); } // (the network went: again)
+        };
+        // (run from what was read, or a browser that keeps nothing would download it twice; each file comes after those it asks for)
+        Promise.all(files.map(read)).then((codes) => {
+          const at = [];
+          codes.forEach((code, i) => {
+            for (let k = 0; k < i; k++) for (const q of '"\'`') for (const to of ['./', '']) code = code.replaceAll(q + to + files[k][0].split('/').pop() + q, q + at[k] + q);
+            at.push(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+          });
+          import(at.pop());
+        });
+      } else {
+        // in dev the browser asks for the files itself and tells when each is whole: in between, what should have come by now at the speed so far (or a Slow 4G's, bytes a ms, if none is known), never all of it
+        const weights = new Map(files);
+        new PerformanceObserver((list) => list.getEntries().forEach(({ name }) => { const at = new URL(name).pathname; if (weights.has(at)) add(at, weights.get(at)); })).observe({ type: 'resource', buffered: true });
+        let came = 0, last = began;
+        const timer = setInterval(() => {
+          const now = performance.now(), left = total - down;
+          if (left < 1 || shown > DOWN) return clearInterval(timer);
+          came = Math.max(came, down);
+          came += Math.max(SLOW, down / (now - began)) * (now - last) * Math.max(0, 1 - ((came - down) / left) ** 2);
+          last = now;
+          show((DOWN * Math.min(came, down + left * 0.97)) / total);
+        }, 100);
+      }
+      return {
+        /** All of it is here: the rest of the trail, moving by itself, for the page's thread is about to be busy. */
+        starts: async () => {
+          logo.classList.add('starting');
+          show(1);
+          await new Promise((r) => (requestAnimationFrame(() => setTimeout(r)), setTimeout(r, 60))); // (hidden, a page gets no frames)
+        },
+      };
+    })();
+  </script>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

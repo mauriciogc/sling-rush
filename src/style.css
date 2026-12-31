@@ -1,0 +1,43 @@
+@import './panel.css';
+html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe3e6; }
+#game { display: block; width: 100vw; height: 100vh; outline: none; }
+/* The race's: time and place, the way along the logo's trail, speed, the power. */
+#hud { position: fixed; inset: 0; pointer-events: none; color: var(--cream); font: 600 calc(4.6 * var(--u)) / 1.2 Kanit, sans-serif; user-select: none; }
+#hud[hidden] { display: none; }
+#hud > :not(.slab) { position: absolute; }
+#hud .plates { top: calc(2.6 * var(--u)); left: calc(3.4 * var(--u)); display: flex; gap: calc(1.2 * var(--u)); align-items: start; }
+#hud .plates > * { position: relative; }
+#hud .plate { z-index: 0; padding: calc(0.5 * var(--u)) calc(2.2 * var(--u)); white-space: nowrap; }
+#hud .plate::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: calc(0.9 * var(--u)); background: var(--navy); box-shadow: 0 calc(0.6 * var(--u)) 0 var(--ink); transform: skewX(-13deg); }
+#hud .plate[hidden] { display: none; }
+#hud .plate small { font-size: 0.6em; }
+#hud .plate p { margin: -0.3em 0 0; font-size: 0.55em; color: #b9c4e6; }
+#hud .plate p:empty { display: none; }
+#hud .place b { font-weight: inherit; color: var(--gold); }
+/* (figures all as wide, or the clock would shiver) */
+#hud s { display: inline-block; width: 0.67em; text-align: center; text-decoration: none; }
+#hud .speed { bottom: calc(3.4 * var(--u)); left: calc(3.4 * var(--u)); }
+#hud .way { top: calc(4.6 * var(--u)); left: 50%; width: 36vw; height: calc(1.5 * var(--u)); margin-left: -16vw; }
+#hud .way::before { content: ''; position: absolute; inset: calc(-0.35 * var(--u)); border-radius: calc(2 * var(--u)); background: var(--navy); }
+#hud .way i { position: absolute; inset: 0; background: linear-gradient(var(--gold) 60%, var(--orange) 60%); clip-path: polygon(0 60%, 100% 0, 100% 100%); transform-origin: left; transform: scaleX(0); }
+#hud .way div { position: absolute; inset: 0; }
+#hud .way div::before { content: ''; position: absolute; left: calc(-1 * var(--u)); top: calc(-0.25 * var(--u)); box-sizing: border-box; width: calc(2 * var(--u)); height: calc(2 * var(--u)); border-radius: 50%; border: calc(0.3 * var(--u)) solid var(--ink); background: var(--of); }
+#hud .way div.me::before { display: none; }
+#hud .way svg { position: absolute; left: calc(-2.3 * var(--u)); top: calc(-1.6 * var(--u)); width: calc(4.6 * var(--u)); }
+#hud .note, #hud .big { width: 100%; font-weight: 700; text-align: center; -webkit-text-stroke: 0.14em #1c2a55; paint-order: stroke fill; }
+#hud .note { top: 20%; font-size: calc(5.4 * var(--u)); }
+#hud .big { top: 24%; font-size: calc(20 * var(--u)); line-height: 1; }
+#hud .power { bottom: 26px; right: 28px; width: 92px; height: 92px; box-sizing: border-box; border: 5px solid #232b48; border-radius: 28px; background: linear-gradient(#ffd21a 68%, #fff1ce 68% 74%, #075563 74%); }
+#hud .power[hidden], #hud .power [hidden] { display: none; }
+#hud .power .reel { position: absolute; left: 13px; top: 3px; width: 56px; height: 57px; overflow: hidden; }
+#hud .power svg { display: block; width: 56px; height: 56px; margin: 1px 0 5px; }
+#hud .power i { position: absolute; left: 12px; right: 12px; bottom: 7px; height: 7px; border-radius: 4px; background: #ffd21a; transform-origin: left; }
+#hud .power span { position: absolute; left: -16px; top: -14px; min-width: 24px; padding: 2px 6px; border-radius: 10px; background: #fff; color: #232b48; font-size: 18px; text-align: center; }
+/* With the panel in: the plates to the other side, the rest away. */
+#hud.paused .plates { left: auto; right: calc(3.4 * var(--u)); }
+#hud.paused :is(.way, .speed, .note, .big), #hud.ended > :not(.slab) { display: none; }
+
+/* dev.html only: the knobs' tab, on the edge */
+.dev-tab { position: fixed; right: 0; top: 50%; translate: 0 -50%; z-index: 1002; padding: 12px 5px; border: 0; border-radius: 6px 0 0 6px; background: #1f1f1f; color: #ebebeb; font: 600 12px system-ui, sans-serif; writing-mode: vertical-rl; cursor: pointer; opacity: 0.55; }
+.dev-tab:hover, .dev-tab.open { opacity: 1; }
+.dev-tab.open { right: 335px; }
