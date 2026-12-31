@@ -1,6 +1,9 @@
 // The balls of a race with friends: each machine moves some (its player's; and one of them, the rivals too) and says how they go, 20 times a second (`Post`); the rest are taken on from what was last said of them to now, softly (`Led`), and are other balls to bump into and hold on to. What is done to each ball is decided where it is moved. A ball can change machines halfway, if whoever moved it leaves.
-import { DT, RADIUS, type Ball, type Race, type RaceEvent } from './race.ts';
-import { locate, onTrack } from './track.ts';
+import { Blast } from './blast.ts';
+import { Bouncer, type Hop } from './bouncer.ts';
+import { Foam } from './foam.ts';
+import { DT, RADIUS, WHOSE, type Ball, type Race, type RaceEvent } from './race.ts';
+import { across, locate, onTrack } from './track.ts';
 import { add, cross, dot, len, scale, sub, type V3 } from './vec.ts';
 
 const PULLS = 12; // 1/s, how firmly it is drawn to where it should be
@@ -9,15 +12,22 @@ const LONGEST = 0.6; // s it goes on with no news
 const PUSH = { last: 0.25, on: 30, side: 70, over: 8 }; // how its speed is changing: s it goes on so, the most, m/s², and the steps it is measured over
 const BUMP = { least: 1.5, again: 0.3, same: 0.5, sees: 4, parts: 4 }; // m/s they close in at for it to count; s until the next; s apart, it is the same one on both screens; and m between them for somebody else's to count here: what you didn't see doesn't hit you; and one inside the other, how fast they part, 1/s
 /** What it is doing, as it is. */
-const DOES = ['grounded', 'puffed', 'windy', 'afloat', 'flat', 'spun', 'hook', 'rug', 'chain', 'link', 'color', 'charge', 'falls', 'checkpoint', 'finished', 'wire', 'whirl', 'lofted'] as const;
+const DOES = ['grounded', 'puffed', 'windy', 'afloat', 'flat', 'spun', 'hook', 'rug', 'chain', 'link', 'color', 'charge', 'falls', 'checkpoint', 'finished', 'wire', 'whirl', 'lofted', 'leaping',
+  'power', 'dealt', 'giant', 'ghost', 'mown', 'turbo', 'waits', 'bubble', 'spared', 'due', 'slow', 'unslowed', 'gumDue', 'gum', 'gumLeft', 'gumAir', 'gumHolds', 'ungummed', 'fuse', 'unblasted', 'skid', 'unsoaped', 'rate'] as const;
+/** Of those, the ones that run out: s left. What happens then, whoever moves it says. */
+const RUNS = ['giant', 'turbo', 'bubble', 'due', 'slow', 'gumDue', 'fuse', 'skid'] as const;
+const SQUEEZES = 0.2; // how much of the way it goes each step to the shape it said
 type Does = Pick<Ball, (typeof DOES)[number]>;
 type Arc = Omit<NonNullable<Ball['bouncing']>, 'into' | 'aims'> & { into: number /* (the cannon, by its index) */ };
 /** One ran into another: what that gives the other, m/s, and when. */
 interface Bump { to: number; t: number; on: number; side: number; up: number }
+/** Power on somebody moved elsewhere, who decides whether it gets them; or, back to whoever used one, that it did. */
+type Deed = { to: number; kind: 'clock' | 'gum' | 'squash' | 'bonk' | 'blasted' | 'slid' };
 
 export const PLACES = 8;
 /** The place at the start (`Ball.berth`) of whoever has that seat in the room: the one behind all the rest goes last. */
 export const berthOf = (seat: number): number => (seat + 1) % PLACES;
+const TOOK = { on: 14, aside: 2.4 }; // m from where it is seen here, the capsule it says it took
 const EVERY = 1 / 20; // s between what is said of a ball, unless there is news
 
 /** What a machine says of a ball it moves. */
@@ -42,8 +52,13 @@ export interface Said {
   grab: number; // and the how-manieth time it grabs somebody
   freed: [number, number][]; // whose grab it got loose from, or would not have: the last one, by its number
   safe: number; // s nobody can grab it
-  events: RaceEvent[];
+  tight: Ball['tight'];
+  gummer: number; // whose gum it has on, or coming, by its berth
+  events: RaceEvent[]; // (those that are about somebody, by their berth)
   bumps: Bump[];
+  deeds: Deed[];
+  hops: Hop[]; // of its great bouncing balls
+  foam: { s: number; lats: number[] }[]; // its soap: where it begins, and what is new of it
 }
 
 const at = ({ track: { samples: S } }: Race, i: number, k: number, lat: number, high: number): V3 => {
@@ -67,21 +82,22 @@ function said(race: Race, b: Ball): Said {
     flight: b.flight && { ...b.flight, ring: null },
     loaded: loaded && { trap: traps.indexOf(loaded.trap), t: loaded.t },
     soar: soar && { from: traps.indexOf(soar.from), next: soar.next ? traps.indexOf(soar.next) : -1, n: soar.n, t: soar.t },
-    prey: b.prey >= 0 ? race.balls[b.prey].berth : -1, grab: 0, freed: [], safe: Math.max(0, b.safe), events: [], bumps: [],
+    prey: b.prey >= 0 ? race.balls[b.prey].berth : -1, grab: 0, freed: [], safe: Math.max(0, b.safe),
+    tight: b.tight, gummer: race.balls[b.gummer]?.berth ?? -1, events: [], bumps: [], deeds: [], hops: [], foam: [],
   };
 }
 
 /** Where it is at that time, going on as it said; and by which sample. */
 function goes(race: Race, x: Said, time: number): { p: V3; s: number } {
-  const S = race.track.samples;
+  const S = race.track.samples, { rate } = x.does; // (what it does by its own time, slowed, goes that much slower)
   let age = Math.max(-DT, Math.min(LONGEST, time - x.t)); // (and a step before it said so, for how fast it goes)
   if (x.arc) {
-    const { from, to, high, speed, s } = x.arc, t = x.arc.t + age + DT, k = t / x.arc.time;
+    const { from, to, high, speed, s } = x.arc, t = x.arc.t + (age + DT) * rate, k = t / x.arc.time;
     // (as Ball.bounce, and then the world's step takes it one more on)
     if (k < 1) return { p: add(add(from, sub(to, from), k), S[s].clings ? S[s].up : { x: 0, y: 1, z: 0 }, 4 * k * (1 - k) * high), s };
     const f = locate(S[s], to);
-    age = t - x.arc.time;
-    x = { ...x, s, lat: f.lat, high: f.height, rolls: true, falls: 0, on: race.tuning.topSpeed * speed, side: 0, up: 0, pushOn: 0, pushSide: 0 };
+    age = (t - x.arc.time) / rate;
+    x = { ...x, s, lat: f.lat, high: f.height, rolls: true, falls: 0, on: race.tuning.topSpeed * speed * rate, side: 0, up: 0, pushOn: 0, pushSide: 0 };
   }
   if (x.held) return { p: add(x.p, x.v, age), s: Math.round(x.s) };
   const more = PUSH.last * (age - PUSH.last * (1 - Math.exp(-age / PUSH.last))); // (each push dies out)
@@ -89,7 +105,7 @@ function goes(race: Race, x: Said, time: number): { p: V3; s: number } {
   const here = S[i];
   if (x.falls) {
     // first up to the top, then down, harder; and not through the floor
-    const g = race.tuning.gravity, rises = Math.min(age, Math.max(0, x.v.y) / g), drops = age - rises;
+    const g = race.tuning.gravity * rate * rate, rises = Math.min(age, Math.max(0, x.v.y) / g), drops = age - rises;
     const p = add(add(x.p, x.v, age), { x: 0, y: -1, z: 0 }, g * (rises * (age - rises / 2) + (x.falls * drops * drops) / 2));
     let s = Math.min(last(race), Math.round(x.s));
     while (s < last(race) && dot(sub(p, S[s].p), S[s].fwd) > 0.5) s++;
@@ -119,6 +135,7 @@ class Mine {
   private held = -1;
   private events: RaceEvent[] = [];
   private bumps: Bump[] = [];
+  private deeds: Deed[] = [];
   private grabs: number;
 
   /** `grabs` = how many times it has grabbed somebody, moved by another machine. */
@@ -133,9 +150,11 @@ class Mine {
     if (b.prey >= 0 && race.balls[b.prey].led?.freed.get(b.berth) === this.grabs) (b.prey = -1), (b.charge = 0), (b.sweet = false);
     const lets = this.held >= 0 && b.prey < 0;
     this.held = b.prey;
-    const news = b.events.filter((e) => e.kind !== 'grabbed').map((e) => ({ ...e })), bumps = told.flatMap((x) => x.bump ?? []);
+    const news = b.events.filter((e) => e.kind !== 'grabbed')
+      .map((e) => (WHOSE.includes(e.kind) ? { ...e, force: race.balls[e.force].berth } : { ...e })), bumps = told.flatMap((x) => x.bump ?? []);
     this.events.push(...news);
     this.bumps.push(...bumps);
+    this.deeds.push(...told.flatMap((x) => x.deed ?? []));
     if (news.length || bumps.length) this.speeds = []; // (a knock isn't a push that goes on)
     this.speeds.push({ on: dot(v, f.fwd), side: dot(v, f.right) });
     if (this.speeds.length > PUSH.over + 1) this.speeds.shift();
@@ -148,8 +167,12 @@ class Mine {
     x.freed = race.balls.flatMap((o) => (o.led?.loosed ? [[o.berth, o.led.loosed]] : []));
     x.events = this.events;
     x.bumps = this.bumps;
+    x.deeds = this.deeds;
+    x.hops = race.bouncers.flatMap((o) => (o.owner === b.slot ? o.news.splice(0) : []));
+    x.foam = race.foams.flatMap((o) => { const { s } = o, lats = o.owner === b.slot ? o.news() : []; return lats.length ? [{ s, lats }] : []; });
     this.events = [];
     this.bumps = [];
+    this.deeds = [];
     return x;
   }
 }
@@ -192,8 +215,11 @@ export class Post {
   }
 }
 
-/** Something a ball moved here (`by`, its slot) has to say to the machine of another: it ran into it, or got loose. */
-type Told = { by: number; bump?: Bump };
+/** Something a ball moved here (`by`, its slot) has to say to the machine of another: it ran into it, got loose, or a power. */
+type Told = { by: number; bump?: Bump; deed?: Deed };
+
+/** Whether that waits meanwhile: a turbo with no floor to push on, a giant in a cannon, a bomb in either. */
+const stays = (b: Ball, k: (typeof RUNS)[number]): boolean => (k === 'turbo' && b.waits) || (k === 'giant' && !!b.loaded) || (k === 'fuse' && !!(b.loaded || b.bouncing || b.whirl));
 
 /** Takes along a ball moved elsewhere. */
 export class Led {
@@ -230,21 +256,31 @@ export class Led {
   hands(race: Race, b: Ball): number {
     for (const x of this.heard.splice(0)) this.takes(race, b, x);
     if (b.bouncing && this.x.arc && this.x.arc.into >= 0) b.bouncing.into = race.traps[this.x.arc.into];
+    // (in an arc, from where it is seen here on to where it lands, or it would leap onto it)
+    if (b.bouncing) {
+      const left = 1 - b.bouncing.t / b.bouncing.time;
+      if (left > 0.2) b.bouncing.from = add(b.bouncing.from, sub(b.body.translation(), goes(race, this.x, race.time).p), 1 / left);
+    }
     this.holds?.loose();
     b.prey = -1;
     b.charge = 0;
     b.sweet = false;
     b.collider.setSensor(!!(b.seated || b.bouncing || b.whirl || b.loaded));
-    b.body.setGravityScale(1, true);
+    b.body.setGravityScale(b.rate * b.rate, true);
     return this.x.grab;
   }
 
+  /** What `by`, moved here, has to say to the machine that moves `b`. */
+  does(by: Ball, b: Ball, kind: Deed['kind']): void {
+    this.told.push({ by: by.slot, deed: { to: b.berth, kind } });
+  }
   /** Before the world's step, instead of its own `live`. */
   leads(race: Race, b: Ball): void {
     const ours = race.balls.filter((x) => !x.led && x.body.isEnabled()), p = (b.prev = b.body.translation());
     b.safe -= DT;
     b.flat = Math.max(0, b.flat - DT);
     b.spun -= DT;
+    for (const k of RUNS) if (b[k] > 0 && !stays(b, k)) b[k] = Math.max(DT, b[k] - DT);
     // (ours jumped, or something else has it: loose)
     if (this.held && b.prey < 0) this.frees();
     for (const x of this.heard.splice(0)) this.takes(race, b, x);
@@ -254,10 +290,12 @@ export class Led {
       if (!b.seated) this.x = said(race, b);
       return;
     }
+    b.grows(race.tuning);
+    b.tight = { side: b.tight.side + (this.x.tight.side - b.tight.side) * SQUEEZES, up: b.tight.up + (this.x.tight.up - b.tight.up) * SQUEEZES };
     const { x } = this, goal = goes(race, x, race.time), was = goes(race, x, race.time - DT).p, v = scale(sub(goal.p, was), 1 / DT);
     this.s = goal.s;
-    const age = race.time - x.t, flies = !!x.arc && x.arc.t + age < x.arc.time;
-    b.bouncing = flies ? { ...x.arc!, t: x.arc!.t + Math.max(0, age), into: undefined } : null;
+    const age = race.time - x.t, flies = !!x.arc && x.arc.t + age * b.rate < x.arc.time;
+    b.bouncing = flies ? { ...x.arc!, t: x.arc!.t + Math.max(0, age) * b.rate, into: undefined } : null;
     if (flies && x.arc!.thrown) b.s = x.arc!.s;
     // drawn to it as by a spring that doesn't swing: how fast it goes, at once, and where it is, softly; and a knock or a pull of ours moves it here right away, until what really happened there gets here
     let off = sub(p, was), slip = this.fresh && race.time - Math.max(...this.touched) > BUMP.same && ours.every((x) => x.prey !== b.slot) ? { x: 0, y: 0, z: 0 } : sub(b.body.linvel(), v);
@@ -287,7 +325,22 @@ export class Led {
   }
   private takes(race: Race, b: Ball, x: Said): void {
     const whose = (berth: number) => race.balls.find((o) => o.berth === berth);
-    b.events.push(...x.events);
+    const events = x.events.map((e) => (WHOSE.includes(e.kind) ? { ...e, force: whose(e.force)?.slot ?? 0 } : e));
+    b.events.push(...events);
+    for (const { kind } of events) {
+      if (kind === 'lit') Blast.fizzes(race, b);
+      if (kind === 'boom') race.blasts.push(new Blast(b));
+      if (kind === 'capsule') for (const trap of race.near(b.s)) if (trap.def.kind === 'capsule' && Math.abs(trap.s - b.s) < TOOK.on && Math.abs(across(b.frame, trap.lat - b.lat)) < TOOK.aside) trap.struck = race.time;
+    }
+    for (const { to, kind } of x.deeds) {
+      const me = whose(to);
+      if (!me || me.led) continue;
+      if (kind === 'clock') me.slows(race.tuning) && race.warns(me, b);
+      else if (kind === 'gum') me.sticky(race.tuning) && race.aims(me, b);
+      else race.did(me, b, kind);
+    }
+    for (const hop of x.hops) Bouncer.heard(race, b, hop);
+    for (const { s, lats } of x.foam) Foam.heard(race, b, s, lats);
     for (const [who, n] of x.freed) this.freed.set(who, n);
     b.safe = Math.max(b.safe, x.safe - Math.max(0, race.time - x.t));
     for (const bump of x.bumps) {
@@ -298,6 +351,8 @@ export class Led {
     this.x = x;
     this.fresh = true;
     Object.assign(b, x.does);
+    for (const k of RUNS) if (b[k] > 0 && !stays(b, k)) b[k] = Math.max(DT, b[k] - Math.max(0, race.time - x.t));
+    b.gummer = whose(x.gummer)?.slot ?? -1;
     b.flight = x.flight;
     b.loaded = x.loaded && { trap: race.traps[x.loaded.trap], t: x.loaded.t };
     b.soar = x.soar && { from: race.traps[x.soar.from], next: race.traps[x.soar.next] ?? null, n: x.soar.n, t: x.soar.t };
@@ -315,7 +370,7 @@ export class Led {
   }
   /** The two run into each other, as two balls in the physics do: ours goes off, and so does theirs here, but what it really does is up to them, and they are told. */
   private touches(race: Race, b: Ball, me: Ball): void {
-    if (me.collider.isSensor() || me.seated || b.bouncing || b.whirl || b.loaded) return;
+    if (me.collider.isSensor() || me.ghost || b.ghost || me.seated || b.bouncing || b.whirl || b.loaded) return;
     const to = sub(b.body.translation(), me.body.translation()), v = me.body.linvel(), w = b.body.linvel(), next = add(to, sub(w, v), DT);
     if (Math.min(len(to), len(next)) > 2 * RADIUS) return;
     // (no harder than it last said it was going: a turn it was taking may be over by now)
@@ -331,7 +386,7 @@ export class Led {
   }
   /** It ran into ours, on its screen: so it did, unless it has here too already, or here it was nowhere near. */
   private bumped(race: Race, b: Ball, me: Ball, x: Bump): void {
-    if (Math.abs(this.touched[me.slot] - x.t) < BUMP.same || me.collider.isSensor() || me.seated) return;
+    if (Math.abs(this.touched[me.slot] - x.t) < BUMP.same || me.ghost || me.collider.isSensor() || me.seated) return;
     const f = me.frame, push = add(add(scale(f.fwd, x.on), f.right, x.side), f.up, x.up), from = sub(me.body.translation(), b.body.translation());
     if (len(from) > BUMP.sees || dot(from, push) < 0) return;
     me.body.setLinvel(add(me.body.linvel(), push), true);

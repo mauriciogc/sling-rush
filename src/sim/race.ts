@@ -167,6 +167,8 @@ export const HOOK_POLE = 0.35; // radius
 export const COUNTDOWN = 3;
 
 export type RaceEvent = { kind: 'rail' | 'stopped' | 'jump' | 'land' | 'hit' | 'fall' | 'finish' | 'grab' | 'fling' | 'thrown' | 'grabbed' | 'free' | 'tricked' | 'whip' | 'gate' | 'link' | 'swoop' | 'paint' | 'splash' | 'ring' | 'current' | 'rug' | 'loft' | 'gust' | 'capsule' | 'grow' | 'shrink' | 'plough' | 'squash' | 'throw' | 'bonk' | 'turbo' | 'spent' | 'bubble' | 'burst' | 'clock' | 'warned' | 'slowed' | 'released' | 'gum' | 'aimed' | 'gummed' | 'peel' | 'lit' | 'fizz' | 'boom' | 'blasted' | 'rocked' | 'soap' | 'skid' | 'slid' | 'grip' | 'nope' | 'tug'; force: number };
+/** Those whose `force` is somebody: an index in race.balls. */
+export const WHOSE: RaceEvent['kind'][] = ['warned', 'aimed', 'gum', 'fizz', 'blasted', 'slid', 'bonk'];
 
 /** Falling, or about to: up on the stick is up on the screen, not as in a plane. */
 export const dives = ({ samples }: Track, s: number): boolean => [0, FALL.ahead].some((k) => samples[Math.min(samples.length - 1, s + k)].fwd.y < -FALL.steep);
@@ -221,25 +223,25 @@ export class Ball {
   private burstBy: Trap | null = null; // and which
   due = 0; // s until somebody's clock strikes it: a bubble or turning giant still saves it
   slow = 0; // s it still has it slowed down
-  private unslowed = 0; // s left that no other clock can
+  unslowed = 0; // s left that no other clock can
   gumDue = 0; // s until the gum somebody threw at it sticks: a bubble or turning giant still saves it
   gummer = -1; // and who, index in race.balls
   gum = 0; // pieces of it still on, one off with each jump
-  private gumLeft = 0; // s until the rest falls off by itself
-  private gumAir = 0; // s with no floor to jump from
-  private gumHolds = 0; // 0..1, how hard it holds it back by now
-  private ungummed = 0; // s left that no other sticks
+  gumLeft = 0; // s until the rest falls off by itself
+  gumAir = 0; // s with no floor to jump from
+  gumHolds = 0; // 0..1, how hard it holds it back by now
+  ungummed = 0; // s left that no other sticks
   fuse = 0; // s until the bomb it has lit goes off on it
   unblasted = 0; // s left that no other bomb does anything to it
   skid = 0; // s left skidding on somebody's soap, or its own
-  private unsoaped = 0; // s left that no other makes it
+  unsoaped = 0; // s left that no other makes it
   /** How fast its own time runs, 1 = as the race's: slowed by a clock, or stuck with gum, all it does is the same, jumps and flights too, only slower, so it gets wherever it would have got; what moves by the race's clock doesn't wait for it. */
   rate = 1;
   private lived = 0; // steps of its own time not yet taken, 0..1
   private sparedFor = 0; // and s since
-  private ghost = false; // goes through traps and balls: a giant, or whoever a bubble has just saved, and then until it is clear of them
-  private mown = 9; // s since a giant rolled over it, or a bouncing ball fell on it
-  private dealt = 0; // capsules it has had
+  ghost = false; // goes through traps and balls: a giant, or whoever a bubble has just saved, and then until it is clear of them
+  mown = 9; // s since a giant rolled over it, or a bouncing ball fell on it
+  dealt = 0; // capsules it has had
   private useHeld = false;
   private rest = 0; // the arm's unstretched length
   private heldFor = 0;
@@ -564,7 +566,7 @@ export class Ball {
       if (this.grounded) v = add(v, f.right, Math.cos(this.flat * CRUSH.beat) * CRUSH.wobble * DT);
     }
     // (on soap it neither pushes nor brakes: on it goes, swerving, slower all the time)
-    if (this.skid > 0) (a = 0), (v = add(scale(v, Math.exp(-t.soapSlow * DT)), f.right, (this.slot % 2 ? 1 : -1) * SOAP.swerves * Math.sin((1 - this.skid / t.soapSpin) * 2 * Math.PI) * DT));
+    if (this.skid > 0) (a = 0), (v = add(scale(v, Math.exp(-t.soapSlow * DT)), f.right, (this.berth % 2 ? 1 : -1) * SOAP.swerves * Math.sin((1 - this.skid / t.soapSpin) * 2 * Math.PI) * DT));
     v = add(v, f.fwd, a * (hopping && a < 0 ? 1 : share) * DT);
     v = add(v, f.right, input.steer * (t.steer + Math.abs(along) * t.steerSpeed) * share * (this.lofted && this.rug < 0 ? LOFT.steer : 1) * (this.afloat ? WATER.steer : turbo ? t.turboSteer : 1) * ((this.spun -= DT) > 0 ? SPIN.steer : 1) * (this.skid > 0 ? t.soapSteer : 1) * DT);
     if (this.afloat) {
@@ -615,7 +617,7 @@ export class Ball {
     }
     const inside = here.inner ? here.inner + RADIUS - Math.abs(this.lat) : 0;
     if (inside > 0) { // the gap between the two tracks
-      const out = Math.sign(this.lat) || (this.slot % 2 ? 1 : -1), away = Math.max(0, next.inner - here.inner) * Math.max(0, dot(v, f.fwd)) - dot(v, f.right) * out;
+      const out = Math.sign(this.lat) || (this.berth % 2 ? 1 : -1), away = Math.max(0, next.inner - here.inner) * Math.max(0, dot(v, f.fwd)) - dot(v, f.right) * out;
       v = add(v, f.right, out * (Math.max(0, away) * 1.2 + inside * 90 * DT));
     }
     // an island in the river: round it, as along the walls
@@ -1322,7 +1324,7 @@ export class Ball {
   private woolly(race: Race, trap: Trap, speed: number, f: Frame, v: V3): V3 {
     const p = this.body.translation(), pace = speed / this.rate, high = !this.grounded && this.height > WOOL.over, falls = dot(v, f.up) < 0;
     for (const x of trap.woolly(p, this.s, RADIUS + (high && falls ? WOOL.reach : 0), race.time)) {
-      const to = sub(p, trap.wool(x)), way = Math.sign(dot(to, f.right)) || (this.slot % 2 ? 1 : -1), on = dot(v, f.fwd), side = dot(v, f.right) * way;
+      const to = sub(p, trap.wool(x)), way = Math.sign(dot(to, f.right)) || (this.berth % 2 ? 1 : -1), on = dot(v, f.fwd), side = dot(v, f.right) * way;
       if (high) {
         if (dot(v, f.up) > WOOL.hop * 0.7) return v; // (just off one)
         trap.knock(x, race.time);
@@ -1417,7 +1419,7 @@ export class Ball {
           this.power = null;
           this.fuse = t.bombWarn;
           this.events.push({ kind: 'lit', force: 1 });
-          for (const b of Blast.about(race, this, 1.3)) b.events.push({ kind: 'fizz', force: this.slot });
+          Blast.fizzes(race, this);
         }
         else if (this.power === 'soap' && race.soaps(this)) (this.power = null), this.events.push({ kind: 'soap', force: 1 });
         else if (this.power === 'bouncer' && race.throws(this)) (this.power = null), this.events.push({ kind: 'throw', force: 1 });
@@ -1427,10 +1429,14 @@ export class Ball {
     } else if (!input.use) this.useHeld = false;
     // (in a cannon it shrinks to fit, its time waits, and it grows back as it flies)
     if (!this.loaded && this.giant > 0 && (this.giant -= DT) <= 0) (this.giant = 0), this.events.push({ kind: 'shrink', force: 1 });
-    this.big = this.giant > 0 && !this.loaded ? Math.min(1, this.big + DT / (this.bouncing ? GIANT.fills : GIANT.grow)) : Math.max(0, this.big - DT / (this.loaded ? GIANT.packs : GIANT.shrink));
-    this.size = 1 + (t.giantSize - 1) * this.big * this.big * (3 - 2 * this.big);
+    this.grows(t);
     if (this.big || this.bubble > 0 || this.slow > 0 || this.gum > 0) this.safe = Math.max(this.safe, 0.2); // (nobody holds on to it)
     if (!this.big && this.ghost && !busy) this.ghost = this.spared > 0 || this.amid(race);
+  }
+  /** Bigger, or back to its size, a step more. */
+  grows(t: Tuning): void {
+    this.big = this.giant > 0 && !this.loaded ? Math.min(1, this.big + DT / (this.bouncing ? GIANT.fills : GIANT.grow)) : Math.max(0, this.big - DT / (this.loaded ? GIANT.packs : GIANT.shrink));
+    this.size = 1 + (t.giantSize - 1) * this.big * this.big * (3 - 2 * this.big);
   }
   /** Giant: how tall it can be, as a share of itself, under the arch of a checkpoint. */
   private ducks(race: Race): number {
@@ -1532,7 +1538,7 @@ export class Ball {
           trap.press(x, race.time);
           this.events.push({ kind: 'plough', force: 1 });
         } else if (x.since < 0) {
-          if (this.flattens) this.flatten(race, fwd, right, Math.sign(dot(to, right)) || (this.slot % 2 ? 1 : -1));
+          if (this.flattens) this.flatten(race, fwd, right, Math.sign(dot(to, right)) || (this.berth % 2 ? 1 : -1));
         } else if (this.mown > 0.5) {
           const n = scale(to, 1 / Math.max(0.01, far)), v = this.body.linvel(), into = -dot(v, n);
           if (into <= 0) continue;
@@ -1555,19 +1561,19 @@ export class Ball {
       }
     }
   }
-  /** Giant: flattens whoever it rolls over, and they go on; another giant, they push each other apart. */
+  /** Giant: flattens whoever it rolls over, and they go on; another giant, they push each other apart. (Among friends, only those moved here, by a friend's too; and so with all that is done to others.) */
   mows(race: Race): void {
     const r = RADIUS * this.size, middle = add(this.body.translation(), this.frame.up, this.floats ? 0 : r - RADIUS), f = this.frame;
     for (const b of race.balls) {
-      if (b === this || !b.body.isEnabled() || b.finished >= 0 || b.bouncing || b.whirl || b.loaded) continue;
-      const to = sub(add(b.body.translation(), b.frame.up, b.floats ? 0 : RADIUS * (b.size - 1)), middle), d = len(to), side = Math.sign(dot(to, f.right)) || (b.slot % 2 ? 1 : -1), v = b.body.linvel();
+      if (b === this || b.led || !b.body.isEnabled() || b.finished >= 0 || b.bouncing || b.whirl || b.loaded) continue;
+      const to = sub(add(b.body.translation(), b.frame.up, b.floats ? 0 : RADIUS * (b.size - 1)), middle), d = len(to), side = Math.sign(dot(to, f.right)) || (b.berth % 2 ? 1 : -1), v = b.body.linvel();
       if (b.big) {
         if (d < r + RADIUS * b.size) b.body.setLinvel(add(v, f.right, side * GIANT.shove * DT), true);
         continue;
       }
       if (!b.flattens || d > r + RADIUS * 0.5) continue;
       if (this.prey === b.slot) this.prey = -1;
-      if (b.flatten(race, f.fwd, f.right, side)) this.events.push({ kind: 'squash', force: 1 });
+      if (b.flatten(race, f.fwd, f.right, side)) race.did(this, b, 'squash');
     }
   }
 
@@ -1577,8 +1583,8 @@ export class Ball {
     for (const b of race.balls) {
       const to = sub(b.body.translation(), this.body.translation());
       if (b === this || !b.body.isEnabled() || len(to) >= 2 * RADIUS) continue;
-      const side = (Math.sign(dot(to, this.frame.right)) || (b.slot > this.slot ? 1 : -1)) * GIANT.shove * DT;
-      for (const [x, way] of [[this, -side], [b, side]] as const) x.body.setLinvel(add(x.body.linvel(), this.frame.right, way), true);
+      const side = (Math.sign(dot(to, this.frame.right)) || (b.berth > this.berth ? 1 : -1)) * GIANT.shove * DT;
+      for (const [x, way] of [[this, -side], [b, side]] as const) if (!x.led) x.body.setLinvel(add(x.body.linvel(), this.frame.right, way), true);
     }
   }
 
@@ -1943,7 +1949,7 @@ export class Race {
   deals(ball: Ball, n: number): Power {
     const first = this.placeOf(ball.slot) === 1, alone = !this.balls.some((b) => b !== ball && b.body.isEnabled());
     const from = POWERS.filter((p) => !(first && AHEAD.includes(p)) && !(alone && (p === 'bomb' || p === 'soap')));
-    return from[Math.floor(seeded(seedOf(this.seed, 'power', ball.slot, n))() * from.length)];
+    return from[Math.floor(seeded(seedOf(this.seed, 'power', ball.berth, n))() * from.length)];
   }
   /** A great bouncing ball, ahead; false = there is no floor there for it. */
   throws(ball: Ball): boolean {
@@ -1970,8 +1976,13 @@ export class Race {
   /** A clock, on all of them: in a moment it strikes; how many. */
   clocks(ball: Ball): number {
     const ahead = this.slowed(ball);
-    for (const b of ahead) (b.due = this.tuning.clockWarn), b.events.push({ kind: 'warned', force: ball.slot });
+    for (const b of ahead) b.led ? b.led.does(ball, b, 'clock') : this.warns(b, ball);
     return ahead.length;
+  }
+  /** That one's clock is about to strike it. */
+  warns(b: Ball, by: Ball): void {
+    b.due = this.tuning.clockWarn;
+    b.events.push({ kind: 'warned', force: by.slot });
   }
   /** The nearest ahead of it, in reach, that gum can stick to. */
   within(ball: Ball): Ball | null {
@@ -1980,10 +1991,22 @@ export class Race {
   /** Gum, on that one: in a moment it sticks; which. */
   gums(ball: Ball): number {
     const b = this.within(ball)!;
-    b.gumDue = this.tuning.gumWarn;
-    b.gummer = ball.slot;
-    b.events.push({ kind: 'aimed', force: ball.slot });
+    b.led ? b.led.does(ball, b, 'gum') : this.aims(b, ball);
     return b.slot;
+  }
+  /** That one's gum is on its way to it. */
+  aims(b: Ball, by: Ball): void {
+    b.gumDue = this.tuning.gumWarn;
+    b.gummer = by.slot;
+    b.events.push({ kind: 'aimed', force: by.slot });
+  }
+  /** What `by` used got `b`, who is moved here: it hears of it, wherever it is moved. */
+  did(by: Ball, b: Ball, kind: 'squash' | 'bonk' | 'blasted' | 'slid'): void {
+    by.led ? by.led.does(b, by, kind) : by.events.push({ kind, force: kind === 'squash' ? 1 : b.slot });
+  }
+  /** Among friends: some are moved elsewhere. */
+  get shared(): boolean {
+    return this.balls.some((b) => b.led);
   }
   /** How many race (the first is the player). */
   setPlayers(n: number): void {

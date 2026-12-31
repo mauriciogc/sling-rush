@@ -7,16 +7,15 @@ import type { Fluff, State } from './fluff.ts';
 import { tower } from './fort.ts';
 import { grip, WRIST } from './grip.ts';
 import { Picks } from './input.ts';
-import { BALL, GO, Panel, SLIDERS } from './panel.ts';
+import { BALL, GO, Panel, SLIDERS, type Choice, type Sheet } from './panel.ts';
 import { adjust, BLOW, shaken, SHOWN } from './settings.ts';
 import { floating } from './place.ts';
 import { lamps, SUN } from './scene.ts';
 import { Ramp } from './ramp.ts';
-import { SKINS } from './skin.ts';
+import { NAMES, SKINS } from './skin.ts';
 import { inked, island, painted } from './speed.ts';
 import { FORT, Sky, SPEED } from './toon.ts';
 
-const NAMES = ['Vainilla', 'Fresa', 'Mango', 'Limón', 'Menta', 'Mora azul', 'Uva', 'Chicle'];
 const SKIN_KEY = 'racer.ball'; // which of the eight you are, saved in this browser
 /** m from the menu's middle: to the right, up, and ahead. */
 const HOOP = [5.1, 7.6, -7.6], SMALL = 0.62, EYE = [-0.9, 5.2, -16.8], LOOK = [0, 5.2, -6.6], BAR = [0, 42, -34];
@@ -27,6 +26,7 @@ const WINDS = 0.42; // s it swings before it lets go
 const RIDE = { from: 13, falls: 0.62, high: 1.3, pace: 17, gains: 17, most: 58, rest: 0.45, ahead: 46, shoots: 0.5 };
 /** The rivals on it: m ahead of the player, and to the right. */
 const AMONG = [[6, -2.3], [4.6, 2.4], [9.5, 0.4], [2.6, -3.4], [12.5, -1.9], [8.4, 3.3], [14, 1.7]];
+const ASLEEP = 0x8b93b5; // whoever another friend is already, while choosing
 const CLOUDED = 0.42; // s in the clouds at least
 /** Out of them, onto the start: s, m; and s from one to the next. */
 const LANDS = { time: 0.95, high: 34, each: 0.045 };
@@ -81,9 +81,12 @@ export class Menu {
   private picks = new Picks(() => this.on, (a) => this.act(a));
   private root: HTMLElement;
   private fluffs: Fluff[];
-  private plays: () => void;
+  private plays: (seed?: number) => void;
+  /** With friends: one more choice, before Ajustes; in a room, what comes up instead of the first choices, and who is taken already and what is done with the one chosen. */
+  more: (() => Choice) | null = null;
+  room: { opens: (at: number) => void; taken: () => number[]; takes: (skin: number) => void } | null = null;
 
-  constructor(root: HTMLElement, fluffs: Fluff[], plays: () => void) {
+  constructor(root: HTMLElement, fluffs: Fluff[], plays: (seed?: number) => void) {
     this.root = root;
     this.fluffs = fluffs;
     this.plays = plays;
@@ -102,10 +105,20 @@ export class Menu {
     root.innerHTML = `<div class="who"></div><div class="mist">${'<i></i>'.repeat(9)}</div>`;
     this.panel = new Panel(root);
     this.who = root.querySelector('.who')!;
-    root.onpointermove = (e) => this.phase === 'pick' && (this.wants = this.nearest(e) ?? this.wants);
-    root.onclick = (e) => this.phase === 'pick' && this.nearest(e) !== null && this.act('yes');
+    root.onpointermove = (e) => {
+      const x = this.phase === 'pick' ? this.nearest(e) : null;
+      if (x !== null && this.free(x)) this.wants = x;
+    };
+    root.onclick = (e) => {
+      const x = this.phase === 'pick' ? this.nearest(e) : null;
+      if (x !== null && this.free(x)) (this.wants = x), this.act('yes');
+    };
+    this.wear(this.own);
+  }
+  /** The one you were last, by yourself. */
+  get own(): number {
     const saved = Number(localStorage.getItem(SKIN_KEY));
-    this.wear(SKINS[saved] ? saved : 0);
+    return SKINS[saved] ? saved : 0;
   }
 
   get on(): boolean {
@@ -160,15 +173,19 @@ export class Menu {
   }
 
   /** Lets go, and off: also straight from the end of a race. */
-  play(): void {
+  play(seed?: number): void {
+    // (from the balls on the bar, the camera doesn't wait to come down)
+    if (this.phase === 'pick') this.cam.cut = true;
+    for (const x of this.fluffs) x.dye(null);
     this.swing.v = -3.4;
     this.fluffs[0].feel('effort', WINDS + 0.1);
     this.show('winds');
-    this.plays();
+    this.plays(seed);
   }
-  private show(p: Phase): void {
+  private show(p: Phase, at = 0): void {
+    if (this.phase === 'pick') for (const x of this.fluffs) x.dye(null);
     this.phase = p;
-    if (p === 'list') this.list();
+    if (p === 'list') this.room ? this.room.opens(at) : this.list(at);
     else this.panel.close();
     this.since = 0;
     if (p !== 'list') this.root.classList.remove('list');
@@ -178,9 +195,32 @@ export class Menu {
     this.bars.forEach((b) => (b.visible = p === 'pick'));
   }
   /** The first choices, under the logo; `at` = the one it opens on. */
-  private list(at = 0): void {
+  list(at = 0): void {
+    const more = this.more ? [this.more()] : [];
     this.root.classList.add('list');
-    this.panel.open({ at, choices: [{ text: 'Jugar', icon: GO, does: () => this.play() }, { text: 'Elegir bola', icon: BALL, does: () => ((this.wants = this.skin), this.show('pick')) }, { text: 'Ajustes', icon: SLIDERS, does: () => (this.root.classList.remove('list'), adjust(this.panel, () => this.list(2), () => (this.shows = SHOWN))) }] });
+    this.panel.open({ at, choices: [{ text: 'Jugar', icon: GO, does: () => this.play() }, { text: 'Elegir bola', icon: BALL, does: () => this.picking() }, ...more, { text: 'Ajustes', icon: SLIDERS, does: () => (this.root.classList.remove('list'), adjust(this.panel, () => this.list(2 + more.length), () => (this.shows = SHOWN))) }] });
+  }
+  /** What the friends' screens put in its place, without the logo; `again` = the one there is, changed. */
+  sheet(x: Sheet, again = false): void {
+    if (this.phase !== 'list') return;
+    this.root.classList.remove('list');
+    again ? this.panel.renew(x) : this.panel.open(x);
+  }
+  /** The first choices again, if that is what there is: one of them is no longer the same. */
+  renew(): void {
+    if (this.phase === 'list' && this.root.classList.contains('list')) this.list(this.panel.sel);
+  }
+  picking(): void {
+    this.wants = this.skin;
+    this.show('pick');
+  }
+  private free(skin: number): boolean {
+    return !this.room?.taken().includes(skin);
+  }
+  /** Who is which, the player first. */
+  dress(skins: number[]): void {
+    skins.forEach((x, i) => this.fluffs[i].dress(SKINS[(this.worn[i] = x)]));
+    this.skin = skins[0];
   }
   /** Up, down, left, right, yes, no: from the keys, the pad or the pointer. */
   private act(a: string): void {
@@ -188,13 +228,14 @@ export class Menu {
     if (this.phase === 'list') this.panel.act(a);
     else if (this.phase === 'pick') {
       const n = SKINS.length, step = a === 'left' ? -1 : a === 'right' ? 1 : this.rows > 1 && (a === 'up' || a === 'down') ? n / 2 : 0;
-      this.wants = (this.wants + step + n) % n;
-      if (a === 'yes') this.wear(this.wants), localStorage.setItem(SKIN_KEY, String(this.skin));
-      if (a === 'yes' || a === 'no') this.show('list'), a === 'no' && this.panel.act('down');
+      // (past those somebody else is; in two rows, the one above or below, or the next)
+      for (let i = 0, next = this.wants; step && i < n; i++) if (this.free((next = (next + (i && Math.abs(step) > 1 ? 1 : step) + n) % n))) { this.wants = next; break; }
+      if (a === 'yes') this.wear(this.wants), localStorage.setItem(SKIN_KEY, String(this.skin)), this.room?.takes(this.skin);
+      if (a === 'yes' || a === 'no') this.show('list', a === 'no' ? 1 : 0);
     }
   }
   /** The player is that one from now on; whoever was, gets the player's. */
-  private wear(skin: number): void {
+  wear(skin: number): void {
     const other = this.worn.indexOf(skin);
     [this.worn[0], this.worn[other]] = [skin, this.worn[0]];
     for (const i of [0, other]) this.fluffs[i].dress(SKINS[this.worn[i]]);
@@ -278,13 +319,16 @@ export class Menu {
   private hang(dt: number): void {
     const { rows } = this, each = SKINS.length / rows;
     this.bars.forEach((b, row) => ((b.visible = row < rows), this.put([BAR[0], BAR[1] - row * ROW, BAR[2]], b.position)));
+    // (somebody took it meanwhile)
+    if (!this.free(this.wants)) this.wants = SKINS.map((_, i) => (this.wants + i) % SKINS.length).find((x) => this.free(x))!;
     this.fluffs.forEach((x, i) => {
-      const skin = this.worn[i], on = skin === this.wants, row = Math.floor(skin / each), t = this.time;
+      const skin = this.worn[i], free = this.free(skin), on = skin === this.wants, row = Math.floor(skin / each), t = this.time;
       this.dips[skin] += ((on ? 1 : 0) - this.dips[skin]) * ease(9, dt);
       const s = Math.sin(t * 1.7 + skin * 0.9) * 0.1, hook = this.put([(skin % each) * GAP - ((each - 1) / 2) * GAP, BAR[1] - row * ROW, BAR[2]]);
       const at = this.spots[skin].copy(hook).addScaledVector(this.right, Math.sin(s) * 2).addScaledVector(UP, -1.9 - this.dips[skin] * 0.75).addScaledVector(this.ahead, -this.dips[skin] * 1.6);
       this.pose(i, dt, at, facing(this.ahead.clone().negate().addScaledVector(this.right, -s).addScaledVector(UP, on ? 0.05 : -0.1)), {});
-      x.feel(on ? 'win' : 'calm', 0.1);
+      x.dye(free ? null : ASLEEP);
+      x.feel(on ? 'win' : free ? 'calm' : 'drowsy', 0.1);
       x.arm(dt, hook, 1);
     });
     this.who.textContent = NAMES[this.wants];

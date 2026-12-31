@@ -119,19 +119,20 @@ export class Hud {
     this.noteFor = 1.6;
   }
   /** `at` = the choice it opens on. */
-  pause(choices: Choice[], at = 0): void {
+  pause(choices: Choice[], at = 0, title = 'PAUSA'): void {
     this.root.classList.add('paused');
-    this.panel.open({ title: 'PAUSA', choices, at });
+    this.panel.open({ title, choices, at });
   }
   /** Before losing a race half way, `what` being what is about to happen: it opens on no, which is `back` too. */
   sure(what: string, does: Choice, back: () => void): void {
     this.panel.open({ title: '¿SEGURO?', more: `<p class="ask">${what}</p>`, choices: [{ text: 'No, regresar', icon: BACK, does: back }, does], back });
   }
-  /** `best` = the record there was, or 0; alone, `place` is 0. */
-  result(place: number, time: number, best: number, falls: number, choices: Choice[]): void {
+  /** `best` = the record there was, or 0; alone, `place` is 0; `say`, of the room; `again` = what is there, changed. */
+  result(place: number, time: number, best: number, falls: number, choices: Choice[], say = '', again = false): void {
     this.root.classList.add('ended');
-    const record = best > 0 && (time < best ? '<p class="new">¡Nuevo récord!</p>' : `<p>Récord ${clock(best)}</p>`), more = `<div class="time">${clock(time)}${record || ''}${falls ? `<p>${falls === 1 ? '1 rebote' : `${falls} rebotes`}</p>` : ''}</div>`;
-    this.panel.open({ title: !place ? '¡LLEGASTE!' : place === 1 ? '¡GANASTE!' : `${place}.º LUGAR`, more, choices }, 450);
+    const record = best > 0 && (time < best ? '<p class="new">¡Nuevo récord!</p>' : `<p>Récord ${clock(best)}</p>`), more = `<div class="time">${clock(time)}${record || ''}${falls ? `<p>${falls === 1 ? '1 rebote' : `${falls} rebotes`}</p>` : ''}${say && `<p class="new">${say}</p>`}</div>`;
+    const sheet = { title: !place ? '¡LLEGASTE!' : place === 1 ? '¡GANASTE!' : `${place}.º LUGAR`, more, choices };
+    again ? this.panel.renew(sheet) : this.panel.open(sheet, 450);
   }
   closePanel(): void {
     this.root.classList.remove('paused', 'ended');

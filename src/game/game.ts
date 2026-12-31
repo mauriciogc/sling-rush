@@ -5,7 +5,7 @@ import { Bot } from '../sim/bot.ts';
 import { GREAT } from '../sim/cannons.ts';
 import { TEST_COURSE } from '../sim/courses.ts';
 import { Rivals, RIVALS } from '../sim/rivals.ts';
-import { dives, HANG, DT, RADIUS, Race, type Ball, type Power, type Input } from '../sim/race.ts';
+import { COUNTDOWN, dives, HANG, NO_INPUT, DT, RADIUS, Race, type Ball, type Power, type Input } from '../sim/race.ts';
 import { seeded } from '../sim/seed.ts';
 import { locate, onTrack, sticks, type Course } from '../sim/track.ts';
 import type { Tuning } from '../sim/tuning.ts';
@@ -13,6 +13,7 @@ import { railAt } from '../sim/cables.ts';
 import { cross, norm, qBasis, scale } from '../sim/vec.ts';
 import { Beaches } from './beach.ts';
 import { Blasts } from './bomb.ts';
+import { Friends } from './friends.ts';
 import { Foams } from './foam.ts';
 import { Fluff, type Act } from './fluff.ts';
 import { Hud } from './hud.ts';
@@ -22,7 +23,7 @@ import { adjust, BLOW, points, settings, shaken, SHOWN } from './settings.ts';
 import { Loader, placeOf, type Place } from './loader.ts';
 import { Menu } from './menu.ts';
 import { Scenery } from './scene.ts';
-import { SKINS } from './skin.ts';
+import { NAMES, SKINS } from './skin.ts';
 import { PAINTS } from './toon.ts';
 import { Flume } from './flume.ts';
 import { armAt } from '../sim/river.ts';
@@ -57,17 +58,6 @@ const AFLOAT = -0.34; // and a giant, besides, this share of how much bigger it 
 const LATE = 0.5; // s it catches up with in one frame, with a friend
 const HIDDEN = 100; // ms with no frame, nobody sees the window
 
-/** With friends (amigos.ts): a clock that is everybody's, and who moves what. */
-export interface Together {
-  /** The race's time, s. */
-  time(): number;
-  /** Before each step, what all do, ours first; and after it. */
-  moves(input: Input): Input[];
-  stepped(): void;
-  /** Another go, for both. */
-  again(): void;
-}
-
 export class Game {
   /** None yet in the menu, the first time: it is chosen on the way (loader.ts). */
   race!: Race;
@@ -87,9 +77,9 @@ export class Game {
   held = false;
   /** Dev: where R goes back to, instead of the start. */
   home: (() => void) | null = null;
-  /** Racing with a friend: nothing stops the race, and it goes by the clock of both. */
-  together: Together | null = null;
-  private menu: Menu | null = null; // none in dev's pages
+  /** The rooms' screens and races, if there are any. */
+  friends: Friends | null = null;
+  menu: Menu | null = null; // none in dev's pages
   private idle = 0; // s spent in the menu: the race's clock stands still, and the sky and the mills don't
   private bot = new Bot(0.8, Math.random);
   private renderer: THREE.WebGLRenderer;
@@ -116,6 +106,7 @@ export class Game {
   private seed = 0; // this race's luck
   private acc = 0;
   private last = 0;
+  private blind = false; // its frames come from `unseen`
   private paused = false;
   private over = false;
   private result: (() => void) | null = null; // shown a moment after getting there, `ends` s from now
@@ -196,26 +187,46 @@ export class Game {
     this.fluffs.forEach((x, i) => (x.root.visible = i <= this.rivals));
     this.bestKey = course === TEST_COURSE ? BEST_KEY : `${BEST_KEY}.${course.name}`;
     this.best = Number(localStorage.getItem(this.bestKey)) || 0;
+    this.friends?.takes(this.race);
     this.restart();
+    this.friends?.begins();
   }
 
+  /** What that ball is called in the notices: the rival, or among friends the ball itself. */
+  private named(i: number): string {
+    return this.together ? NAMES[SKINS.indexOf(this.fluffs[i].skin)] : RIVALS[i - 1].name;
+  }
   /** With a menu, open now. `pick` = the course each time you play: itself, or its seed. */
   withMenu(root: HTMLElement, worker: Worker, pick: () => Course | number): void {
     this.loader = new Loader(worker, this.tuning, 1 + RIVALS.length, this.renderer, this.camera);
-    this.menu = new Menu(root, this.fluffs, () => this.loader!.ask(pick()));
+    this.menu = new Menu(root, this.fluffs, (seed) => this.loader!.ask(seed ?? pick()));
     this.menu.open();
     this.warm(this.menu.scene);
   }
+  /** With friends too, in its menu. */
+  withFriends(): Friends {
+    const menu = this.menu!, toMenu = () => this.toMenu();
+    return (this.friends = new Friends({
+      menu, toMenu, unseen: () => this.unseen(),
+      goes: (seed, skins) => { if (!menu.on) toMenu(); menu.dress(skins), menu.play(seed); },
+      renews: () => { if (this.over && !this.result && this.hud.panel.on) this.ended(true); },
+      note: (x) => this.hud.note(x),
+      sure: (what, yes, back) => this.hud.sure(what, yes, back),
+    }));
+  }
+  /** In a race of a room: nothing stops it, and it goes by everybody's clock. */
+  private get together(): Friends | null {
+    return this.friends?.racing ? this.friends : null;
+  }
   /** `plays` = and straight on to another course. */
   private toMenu(plays = false): void {
-    this.restart();
+    if (this.race) this.restart(); // (none yet, if it only goes from the friends' room to the menu)
     this.aside = 0;
     this.camera.clearViewOffset();
     this.menu!.open();
     if (plays) this.menu!.play();
   }
   private again(): void {
-    if (this.together) return this.together.again();
     this.home ? this.home() : this.restart();
   }
   /** One frame, now: all that can be seen gets built. */
@@ -226,6 +237,7 @@ export class Game {
     this.renderer.setAnimationLoop((t) => {
       const dt = Math.min(0.05, (t - this.last) / 1000 || 0);
       this.last = t;
+      this.blind = false;
       this.frame(dt);
     });
   }
@@ -273,6 +285,15 @@ export class Game {
   private pause(on: boolean, at = 0, racing = false): void {
     this.paused = on;
     if (!on) return this.hud.closePanel(), this.controls.hush();
+    if (this.together) {
+      // (it goes on meanwhile, with nobody at its keys)
+      this.paused = false;
+      return this.hud.pause([
+        { text: 'Continuar', icon: GO, keys: 'Esc', pad: 'B', does: () => this.pause(false) },
+        { text: 'Ajustes', icon: SLIDERS, does: () => adjust(this.hud.panel, () => this.pause(true, 1), () => (this.shows = SHOWN)) },
+        this.together.out(() => this.pause(true, 2)),
+      ], at, 'SIN PAUSA');
+    }
     // (what loses the race asks first)
     const asks = (what: string, yes: string, c: Choice, i: number): Choice => ({ ...c, does: () => this.hud.sure(what, { ...c, text: yes }, () => this.pause(!racing, i)) });
     this.hud.pause([
@@ -291,14 +312,15 @@ export class Game {
   }
 
   private frame(dt: number): void {
-    const input = this.controls.read(), { menu, loader } = this;
+    let input = this.controls.read();
+    const { menu, loader } = this;
     this.hudRoot.hidden = !!menu?.on;
     if (this.renderer.getPixelRatio() !== points()) this.renderer.setPixelRatio(points());
     if (menu?.on) {
       this.controls.forget();
       this.idle += dt;
       if (menu.apart) {
-        menu.update(dt, loader!.near);
+        menu.update(dt, this.friends ? this.friends.near(loader!.near) : loader!.near);
         // (among the clouds nobody sees a frame come late)
         loader!.go(menu.clouded ? 24 : LOADS, menu.clouded);
         if (!menu.waits || !loader!.place) return menu.film(this.camera, dt), this.renderer.render(menu.scene, this.camera);
@@ -307,7 +329,7 @@ export class Game {
         menu.arrive(this.race);
       }
       this.draw(dt, 1);
-      if (!menu.on) this.acc = 0;
+      if (!menu.on) (this.acc = 0), this.friends?.landed();
       return;
     }
     loader?.go(1);
@@ -319,26 +341,30 @@ export class Game {
       const no = this.controls.took('no'), out = this.controls.took('pause');
       if (this.controls.took('restart')) panel.press('R');
       else if (this.controls.took('menu')) panel.press('M');
-      else if ((no || out) && !panel.act('no')) this.paused ? this.pause(false) : no && panel.press('M');
-    } else if (this.together) this.controls.took('pause'), this.controls.took('restart') && this.again();
+      else if ((no || out) && !panel.act('no')) !this.over ? this.pause(false) : no && panel.press('M');
+    } else if (this.together) this.controls.took('restart'), this.controls.took('pause') && !this.over && this.pause(true);
     else if (this.controls.took('restart')) this.over ? this.again() : (this.pause(true, 0, true), panel.press('R'));
     else if (this.controls.took('pause') && !this.over) this.pause(true);
     if (menu?.on) return;
     if (this.controls.took('back') && !this.paused && !this.over && race.time > 0) ball.respawn(race.track), this.snap();
 
+    if (this.together && panel.on && !this.over) input = NO_INPUT;
     if (settings.flight === 'up' && !dives(race.track, ball.s)) input.lift *= -1; // (falling, up is up already)
     if (input.throttle || input.steer || input.jump || input.grab || input.use || this.autopilot) this.held = false;
-    if (!this.paused && !this.held && (!held || this.over)) { // (not yet, the frame it is let go on)
+    if (!this.paused && !this.held && (!held || this.over || this.together)) { // (not yet, the frame it is let go on)
       // (with a friend it goes by the clock, not by the frames: late ones are caught up with)
-      this.acc = this.together ? Math.max(0, Math.min(LATE, this.together.time() - race.time)) : this.acc + dt * this.timeScale;
+      this.acc = this.together ? Math.max(0, Math.min(LATE, this.together.time(-COUNTDOWN) - race.time)) : this.acc + dt * this.timeScale;
       this.steps(input);
     }
     this.draw(dt, this.acc / DT);
   }
-  /** With a friend, a window nobody sees gets no frames, and its ball has to go on: the race only, undrawn. */
+  /** With friends, a window nobody sees gets no frames, and its ball has to go on: the race only, undrawn; and on the way there, all of it, or the rest would wait for it. */
   unseen(): void {
-    if (!this.together || performance.now() - this.last < HIDDEN) return;
-    this.acc = Math.max(0, Math.min(LATE, this.together.time() - this.race.time));
+    const now = performance.now(), late = now - this.last;
+    if (late < HIDDEN && (late < 16 || !this.blind)) return;
+    if (this.friends!.going) return (this.blind = true), (this.last = now), this.frame(Math.min(0.05, late / 1000));
+    if (late < HIDDEN || !this.together || this.menu?.on) return;
+    this.acc = Math.max(0, Math.min(LATE, this.together.time(-COUNTDOWN) - this.race.time));
     this.steps(this.controls.read());
   }
   /** All the race has to go on by now. */
@@ -442,20 +468,20 @@ export class Game {
       if (e.kind === 'bubble') this.hud.note('¡Burbuja!');
       if (e.kind === 'burst') this.hud.note('¡Te salvó la burbuja!'), (this.shake = Math.max(this.shake, 0.28));
       if (e.kind === 'clock') this.hud.note(e.force > 1 ? `¡Reloj para ${e.force}!` : '¡Reloj para uno!');
-      if (e.kind === 'warned') this.hud.note(`¡${RIVALS[e.force - 1].name} te echó el reloj!`);
+      if (e.kind === 'warned') this.hud.note(`¡${this.named(e.force)} te echó el reloj!`);
       if (e.kind === 'slowed') this.hud.note('¡Más despaaacio!'), (this.shake = Math.max(this.shake, 0.4));
-      if (e.kind === 'gum') this.hud.note(`¡Chicle para ${RIVALS[e.force - 1].name}!`);
-      if (e.kind === 'aimed') this.hud.note(`¡${RIVALS[e.force - 1].name} te lanzó un chicle!`);
+      if (e.kind === 'gum') this.hud.note(`¡Chicle para ${this.named(e.force)}!`);
+      if (e.kind === 'aimed') this.hud.note(`¡${this.named(e.force)} te lanzó un chicle!`);
       if (e.kind === 'gummed') this.hud.note('¡Pegado!'), (this.shake = Math.max(this.shake, 0.25));
       if (e.kind === 'peel') this.shake = Math.max(this.shake, 0.12);
-      if (e.kind === 'fizz') this.hud.note(`¡${RIVALS[e.force - 1].name} va a estallar!`);
+      if (e.kind === 'fizz') this.hud.note(`¡${this.named(e.force)} va a estallar!`);
       if (e.kind === 'boom') this.hud.note('¡Bum!'), (this.boomed = 0);
-      if (e.kind === 'blasted') this.hud.note(++this.boomed > 1 ? `¡Bum! ×${this.boomed}` : `¡Bum a ${RIVALS[e.force - 1].name}!`);
+      if (e.kind === 'blasted') this.hud.note(++this.boomed > 1 ? `¡Bum! ×${this.boomed}` : `¡Bum a ${this.named(e.force)}!`);
       if (e.kind === 'soap') this.hud.note('¡Jabón al piso!'), (this.shake = Math.max(this.shake, 0.2));
       if (e.kind === 'skid') this.hud.note('¡Te patinas!'), (this.shake = Math.max(this.shake, 0.2));
-      if (e.kind === 'slid' && e.force) this.hud.note(`¡Se patinó ${RIVALS[e.force - 1].name}!`);
+      if (e.kind === 'slid' && e.force) this.hud.note(`¡Se patinó ${this.named(e.force)}!`);
       if (e.kind === 'nope') this.hud.nope();
-      if (e.kind === 'bonk') this.hud.note(`¡Le cayó a ${RIVALS[e.force - 1].name}!`);
+      if (e.kind === 'bonk') this.hud.note(`¡Le cayó a ${this.named(e.force)}!`);
       if (e.kind === 'tricked') this.hud.note('¡Era de mentiras!'), (this.shake = 0.3);
       if (e.kind === 'grabbed') this.hud.note('¡Te agarraron! Brinca');
       if (e.kind === 'free') this.hud.note('¡Zafado!');
@@ -470,7 +496,18 @@ export class Game {
     if (record) localStorage.setItem(this.bestKey, String((this.best = time)));
     this.ends = 0.7;
     // (the place, only then: a friend's time takes a moment to get here)
-    this.result = () => this.hud.result(this.rivals ? this.race.placeOf(0) : 0, time, was, falls, [
+    this.was = was;
+    this.result = () => this.ended();
+  }
+  private was = 0; // the record there was, before this race
+  /** The result's panel; `again` = the one there is, changed. */
+  private ended(again = false): void {
+    const { finished: time, falls } = this.race.balls[0], place = this.rivals ? this.race.placeOf(0) : 0;
+    if (this.together) {
+      const { say, choices } = this.together.end(() => this.ended());
+      return this.hud.result(place, time, 0, falls, choices, say, again);
+    }
+    this.hud.result(place, time, this.was, falls, [
       ...(this.menu ? [{ text: 'Otra pista', icon: GO, does: () => this.toMenu(true) }] : []),
       { text: 'Repetir esta', icon: AGAIN, keys: 'R', pad: 'Y', does: () => this.again() },
       ...(this.menu ? [{ text: 'Ir al menú', icon: OUT, keys: 'M', pad: 'B', does: () => this.toMenu() }] : []),

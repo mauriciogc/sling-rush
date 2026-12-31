@@ -5,6 +5,7 @@ import { glsl, TOOLS } from './toon.ts';
 
 export interface Skin { base: number; shade: number; glint: number; cheek: number }
 /** Ice creams (user, 2026-12-27), the player's first: vanilla, strawberry, mango, lemon, mint, blueberry, grape, bubble gum. */
+export const NAMES = ['Vainilla', 'Fresa', 'Mango', 'Limón', 'Menta', 'Mora azul', 'Uva', 'Chicle'];
 export const SKINS: Skin[] = [
   { base: 0xfff1ce, shade: 0xd9b982, glint: 0xfffced, cheek: 0xffa57c },
   { base: 0xff8da8, shade: 0xdc537c, glint: 0xffd4df, cheek: 0xff5c7c },

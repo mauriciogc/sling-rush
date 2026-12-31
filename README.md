@@ -29,6 +29,27 @@ npm run dev     # http://localhost:5180
 npm run build   # la versión para publicar, en dist/
 ```
 
+## Para jugar con amigos
+
+Desde tu compu, sin cuentas ni publicar nada. Una sola vez, instala [cloudflared](https://developers.cloudflare.com/tunnel/downloads/), el programa que le da al juego una dirección de internet:
+
+```sh
+brew install cloudflared                  # Mac
+winget install Cloudflare.cloudflared     # Windows
+```
+
+Y cada vez que quieran jugar:
+
+```sh
+npm run amigos
+```
+
+1. En un minuto, más o menos, se abre el juego en tu navegador.
+2. Con amigos > Crear sala > Copiar enlace.
+3. Pásales el enlace a tus amigos. Ellos no instalan nada: lo abren en su compu y ya están en tu sala. Caben ocho.
+
+Tu compu es el servidor: déjala prendida y con esa ventana abierta. Con Ctrl+C se apaga. La dirección y la contraseña para crear salas son nuevas cada vez.
+
 Hecho con Three.js y Rapier.
 
 ## Créditos

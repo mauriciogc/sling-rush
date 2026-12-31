@@ -34,6 +34,10 @@ export class Blast {
   static about(race: Race, by: Ball, share = 1): Ball[] {
     return race.balls.filter((b) => b !== by && b.flattens && b.unblasted <= 0 && Math.hypot(b.s - by.s, across(by.frame, b.lat - by.lat)) < race.tuning.bombReach * share);
   }
+  /** It has lit it: those near get a fright. */
+  static fizzes(race: Race, by: Ball): void {
+    for (const b of Blast.about(race, by, 1.3)) if (!b.led) b.events.push({ kind: 'fizz', force: by.slot });
+  }
   /** Whether it only gives them a shake: over a gap or about to jump one, or on something you can be thrown off. Nobody falls because of it. (Flying there is nowhere to fall.) */
   static shakes(race: Race, b: Ball): boolean {
     if (b.flight || b.wire) return false;
@@ -52,7 +56,7 @@ export class Blast {
     // (it blows any soap away)
     if (!this.air) for (const x of race.foams) if (x.lies && x.path.some((k, i) => Math.hypot(x.s + i - this.s, across(race.track.samples[x.s + i], k.lat - this.lat)) < this.r)) x.wiped = 0;
     for (const b of race.balls) {
-      if (this.met.has(b.slot) || !b.body.isEnabled()) continue;
+      if (b.led || this.met.has(b.slot) || !b.body.isEnabled()) continue;
       const aside = across(b.frame, b.lat - this.lat), up = b.height - this.high, far = Math.hypot(b.s - this.s, aside), flies = this.air || b.floats;
       if (Math.hypot(far, flies ? up : 0) > this.r) continue;
       this.met.add(b.slot);
@@ -64,10 +68,10 @@ export class Blast {
         continue;
       }
       // out from the middle: the more beside it, the harder; never on, nor off a carpet
-      const { fwd, right } = b.frame, way = Math.sign(aside) || (b.slot % 2 ? 1 : -1), push = b.rug >= 0 ? 0 : t.bombPush * b.rate * (BOMB.least + (1 - BOMB.least) * Math.min(1, Math.abs(aside) / Math.max(1, far)));
+      const { fwd, right } = b.frame, way = Math.sign(aside) || (b.berth % 2 ? 1 : -1), push = b.rug >= 0 ? 0 : t.bombPush * b.rate * (BOMB.least + (1 - BOMB.least) * Math.min(1, Math.abs(aside) / Math.max(1, far)));
       // (down a mountainside speed takes longer to come back: it loses less)
       const keep = race.track.samples[b.s].rush > 1 ? BOMB.steep : BOMB.keep;
-      if (b.flatten(race, fwd, right, way, push, keep)) race.balls[this.owner].events.push({ kind: 'blasted', force: b.slot });
+      if (b.flatten(race, fwd, right, way, push, keep)) race.did(race.balls[this.owner], b, 'blasted');
     }
   }
 }

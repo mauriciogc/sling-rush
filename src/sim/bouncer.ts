@@ -33,6 +33,13 @@ function landing(track: Track, from: number, s: number, r: number): number {
   return at < length - 10 && at - from < BOUNCER.over ? at : -1;
 }
 
+/** One bounce: from where (and how high) to where, how long and how high. */
+interface Leap { from: { s: number; lat: number; up: number }; to: { s: number; lat: number }; time: number; high: number }
+/** What the machine of whoever threw one says of it: which (when it was thrown), when that bounce begins, and it; null = there it bursts. */
+export interface Hop { born: number; t: number; leap: Leap | null }
+/** Among friends: s before it comes down its next bounce is settled, so that all know it in time; how much faster it goes, where it was heard of late, until it is where it should be; and s on the floor with no news, it bursts. */
+const SHARED = { early: 0.35, hurries: 0.35, waits: 0.6 };
+
 export class Bouncer {
   readonly owner: number; // its thrower, who it does nothing to
   readonly r: number;
@@ -48,17 +55,36 @@ export class Bouncer {
   /** Where it will come down: there it draws its shadow. */
   to = { s: 0, lat: 0 };
   time = 1; // s this bounce lasts
+  /** Which one it is, on every machine: when it was thrown. */
+  readonly born: number;
+  /** What the others have yet to be told of it. */
+  news: Hop[] = [];
+  private next: Leap | null | undefined; // the bounce after this one, if it is known already
+  private late = 0; // s it is behind where it should be
   private from = { s: 0, lat: 0, up: 0 };
   private high = 0;
   private drops: { at: number; k: number; by: number }[] = []; // the steps down in the course it flies over (a waterfall), and where in the bounce
 
-  constructor(race: Race, by: Ball) {
+  /** `heard` = thrown on another machine, and this is its first bounce there. */
+  constructor(race: Race, by: Ball, heard?: Hop) {
     this.owner = by.slot;
+    this.born = heard?.born ?? race.time;
     this.r = race.tuning.bouncerSize;
     this.s = by.s + 1;
     this.lat = by.lat;
     this.up = Math.max(0, by.height) + 2 * RADIUS;
-    this.leap(race);
+    if (heard) (this.late = Math.max(0, race.time - heard.t)), this.leaps(race, heard.leap);
+    else {
+      const leap = this.plans(race);
+      if (race.shared) this.news.push({ born: this.born, t: race.time, leap });
+      this.leaps(race, leap);
+    }
+  }
+  /** Of one thrown on another machine, its next bounce; or the first. */
+  static heard(race: Race, by: Ball, hop: Hop): void {
+    const x = race.bouncers.find((b) => b.owner === by.slot && b.born === hop.born);
+    if (x) x.next = hop.leap;
+    else if (hop.t === hop.born) race.bouncers.push(new Bouncer(race, by, hop));
   }
   /** Whether there is a solid floor under a ball, and ahead of it, for this one to bounce on. */
   static fits(race: Race, by: Ball): boolean {
@@ -74,29 +100,33 @@ export class Bouncer {
     return this.hops >= race.tuning.bouncerHops - 1;
   }
 
-  /** Off the floor: to where the nearest ahead will be, if it can get there; aside, only a little each time. */
-  private leap(race: Race): void {
-    const { track, tuning: t } = race, { s, lat, up } = this, time = t.bouncerTime;
-    const ahead = race.balls.filter((b) => b.slot !== this.owner && b.flattens && b.s > s).map((b) => {
+  /** Off the floor there, in `early` s: to where the nearest ahead will be, if it can get there; aside, only a little each time. null = nowhere: it bursts. */
+  private plans(race: Race, { s, lat, up }: Leap['from'] = this, first = !this.hops, early = 0): Leap | null {
+    const { track, tuning: t } = race, time = t.bouncerTime;
+    const ahead = race.balls.filter((b) => b.slot !== this.owner && b.flattens && b.s + (early && Math.max(15, dot(b.body.linvel(), b.frame.fwd)) * early) > s).map((b) => {
       const v = b.body.linvel();
-      return { b, on: b.s + Math.max(15, dot(v, b.frame.fwd)) * time, lat: b.lat + dot(v, b.frame.right) * BOUNCER.leads };
+      return { b, on: b.s + Math.max(15, dot(v, b.frame.fwd)) * (time + early), lat: b.lat + dot(v, b.frame.right) * BOUNCER.leads };
     }).filter((x) => x.on > s + BOUNCER.slow * time && x.on < s + BOUNCER.fast * time);
     const prey = ahead.length ? ahead.reduce((a, x) => (x.b.s < a.b.s ? x : a)) : null;
     const wants = prey?.on ?? s + t.bouncerSpeed * time, at = landing(track, s, wants, this.r);
-    if (at < 0) return void (this.burst = 0);
+    if (at < 0) return null;
     const aside = prey ? Math.max(-BOUNCER.aside, Math.min(BOUNCER.aside, prey.lat - lat)) : 0;
-    this.from = { s, lat, up };
-    this.to = { s: at, lat: this.within(track, at, lat + aside, true) };
     // (over a gap, longer and higher; short of one, shorter)
     const long = at - s, more = Math.max(Math.min(1, long / (BOUNCER.slow * time)), long / (BOUNCER.fast * time));
-    this.time = time * more;
-    this.high = t.bouncerHigh * more * (this.hops ? 1 : BOUNCER.first); // (the first, lower: whoever throws it sees it go)
-    this.drops = steps(track, s, at).map((c) => ({ ...c, k: (c.at - s) / (at - s) }));
+    let high = t.bouncerHigh * more * (first ? BOUNCER.first : 1); // (the first, lower: whoever throws it sees it go)
     for (let i = Math.floor(s); i <= at; i++) {
       const a = track.samples[i];
       // (in a double helix, up to the other side of it and no more)
-      if (a.curl > 0) this.high = Math.min(this.high, Math.max(1, 2 / a.curl - 2 * this.r - 0.4));
+      if (a.curl > 0) high = Math.min(high, Math.max(1, 2 / a.curl - 2 * this.r - 0.4));
     }
+    return { from: { s, lat, up }, to: { s: at, lat: this.within(track, at, lat + aside, true) }, time: time * more, high };
+  }
+  private leaps(race: Race, leap: Leap | null): void {
+    this.next = undefined;
+    if (!leap) return void (this.burst = 0);
+    const { from, to } = leap;
+    ({ from: this.from, to: this.to, time: this.time, high: this.high } = leap);
+    this.drops = steps(race.track, from.s, to.s).map((c) => ({ ...c, k: (c.at - from.s) / (to.s - from.s) }));
     this.k = 0;
   }
   /** Inside the walls, all of it if there is room: of the course, or, to come down (`lands`), of its track of a double helix. */
@@ -115,7 +145,21 @@ export class Bouncer {
     if (this.burst >= 0) return void (this.burst += DT);
     this.age += DT;
     this.landed += DT;
-    this.k += DT / this.time;
+    const led = !!race.balls[this.owner].led, more = led ? Math.min(this.late, DT * SHARED.hurries) : 0;
+    this.late -= more;
+    // (down, and what it does next not heard yet)
+    if (led && this.k >= 1) {
+      this.late += DT;
+      if (this.next !== undefined) this.leaps(race, this.next);
+      else if (this.landed > SHARED.waits) this.burst = 0;
+      return;
+    }
+    this.k += (DT + more) / this.time;
+    const left = (1 - this.k) * this.time;
+    if (!led && this.next === undefined && left < SHARED.early && left > 0 && !this.isLast(race) && race.shared) {
+      this.next = this.plans(race, { ...this.to, up: 0 }, false, left);
+      this.news.push({ born: this.born, t: race.time + left, leap: this.next });
+    }
     if (this.k >= 1) {
       this.s = this.to.s;
       this.lat = this.to.lat;
@@ -123,7 +167,8 @@ export class Bouncer {
       this.landed = 0;
       this.hits(race);
       if (++this.hops >= race.tuning.bouncerHops) this.burst = 0;
-      else this.leap(race);
+      else if (this.next !== undefined) this.leaps(race, this.next);
+      else if (!led) this.leaps(race, this.plans(race));
       return;
     }
     const { k, from, to } = this, e = k * k * (3 - 2 * k);
@@ -140,10 +185,10 @@ export class Bouncer {
   private hits(race: Race): void {
     const floor = this.over(race.track, 0);
     for (const b of race.balls) {
-      if (b.slot === this.owner || !b.flattens) continue;
+      if (b.led || b.slot === this.owner || !b.flattens) continue;
       const { up, right, fwd } = b.frame, to = sub(b.body.translation(), floor), h = dot(to, up), aside = dot(to, right);
       if (h + RADIUS < this.up || h > this.up + 2 * this.r || len(add(to, up, -h)) > this.r) continue;
-      if (b.flatten(race, fwd, right, Math.sign(aside) || (b.slot % 2 ? 1 : -1))) race.balls[this.owner].events.push({ kind: 'bonk', force: b.slot });
+      if (b.flatten(race, fwd, right, Math.sign(aside) || (b.berth % 2 ? 1 : -1))) race.did(race.balls[this.owner], b, 'bonk');
     }
   }
 }

@@ -1,0 +1,3 @@
+# While working only (npm run dev): copy it as .dev.vars. Out there, the password is a secret: npx wrangler secret put ROOMS_KEY
+ROOMS_KEY=prueba
+ROOMS_TRY=1

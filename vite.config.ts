@@ -1,8 +1,10 @@
 import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import type { Server } from 'node:http';
-import { rooms } from './src/net/room.ts';
+import { createHash } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { PATH } from './src/net/talk.ts';
 
 const dir = import.meta.dirname, GROUND = resolve(dir, 'src/game/ground.ts');
 
@@ -64,17 +66,58 @@ function loading(): Plugin {
   };
 }
 
-/** The rooms to play with friends (for now, only from amigos.html), in dev only. */
-const friends: Plugin = { name: 'friends', apply: 'serve', configureServer: ({ httpServer }) => { if (httpServer) rooms(httpServer as Server); } };
+/** With no internet: src/sw.js, which keeps the built game, is told the page and all its files. */
+const offline: Plugin = {
+  name: 'offline',
+  apply: 'build',
+  generateBundle: {
+    order: 'post',
+    handler(_, bundle) {
+      const page = bundle['index.html'];
+      if (page?.type !== 'asset') return this.error('no index.html to keep');
+      const files = Object.keys(bundle).filter((name) => name !== 'index.html'), code = readFileSync(resolve(dir, 'src/sw.js'), 'utf8');
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: code.replace(`'/*page*/'`, () => JSON.stringify(String(page.source))).replace(`['/*files*/']`, () => JSON.stringify(files)) });
+      this.emitFile({ type: 'asset', fileName: 'version.txt', source: version }); // (for the rooms' server)
+    },
+  },
+};
 
-export default defineConfig({
+/** The version of the game, by all that it is made of: the page (link.ts) and the server (cloud/worker.ts, from version.txt) must be on the same one. */
+const sum = createHash('sha256');
+for (const file of ['package-lock.json', 'index.html', ...readdirSync(resolve(dir, 'src'), { recursive: true, withFileTypes: true }).filter((x) => x.isFile() && !x.name.startsWith('.')).map((x) => relative(dir, resolve(x.parentPath, x.name))).sort()]) sum.update(file).update(readFileSync(resolve(dir, file)));
+const version = sum.digest('hex').slice(0, 12);
+
+/** The rooms to play with friends, in dev: the same server as out there (wrangler.jsonc), on this machine, started by the first page that asks for it. */
+const ROOMS = 5182;
+const friends: Plugin = {
+  name: 'friends',
+  apply: 'serve',
+  configureServer({ middlewares, config }) {
+    const up = () => fetch(`http://127.0.0.1:${ROOMS}${PATH}`).then(() => true, () => false);
+    let starts: Promise<void> | undefined;
+    const start = async () => {
+      if (await up()) return; // (since before dev was started again)
+      mkdirSync(resolve(dir, 'dist'), { recursive: true });
+      const child = spawn(process.execPath, [resolve(dir, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--ip', '127.0.0.1', '--port', String(ROOMS), '--show-interactive-dev-session=false'], { cwd: dir, stdio: ['ignore', 'ignore', 'inherit'] });
+      child.on('exit', () => (starts = undefined));
+      process.on('exit', () => child.kill());
+      for (let i = 0; i < 100 && child.exitCode === null && !(await up()); i++) await new Promise((r) => setTimeout(r, 200));
+      config.logger.info(`  rooms: http://localhost:${ROOMS}`);
+    };
+    middlewares.use((req, _, next) => (req.url?.startsWith(PATH) ? void (starts ??= start()).then(() => next()) : next()));
+  },
+};
+
+export default defineConfig(({ command }) => ({
+  define: { __VERSION__: JSON.stringify(command === 'build' ? version : 'dev') },
   base: './',
-  plugins: [loading(), friends],
-  server: { port: 5180, strictPort: true }, // (5173 is ¡Sí Cabe!'s)
+  plugins: [loading(), offline, friends],
+  server: { port: 5180, strictPort: true, proxy: { [PATH]: { target: `http://127.0.0.1:${ROOMS}`, ws: true } } }, // (5173 is ¡Sí Cabe!'s)
+  preview: { port: 5181, strictPort: true, proxy: {} }, // (the files only, no rooms; never dev's: the copy kept there would open instead)
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 4000,
     // (the game only: the pages for working are for dev)
     rollupOptions: { input: { main: resolve(dir, 'index.html') } },
   },
-});
+}));

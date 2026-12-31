@@ -12,12 +12,13 @@ export class Foam {
   age = 0;
   wiped = -1; // s since a giant or a bomb took it away, -1 = it is still there
   private pours = true;
+  private told = 0; // the points of it the other machines know of (among friends)
   private clear = false; // whoever leaves it is off it: from then on it gets them too
 
-  constructor(race: Race, by: Ball) {
+  constructor(race: Race, by: Ball, s = Math.max(0, by.s - SOAP.first)) {
     this.owner = by.slot;
-    this.s = Math.max(0, by.s - SOAP.first);
-    this.lay(race, by.s - SOAP.back, by.lat);
+    this.s = s;
+    if (!by.led) this.lay(race, by.s - SOAP.back, by.lat);
   }
   /** On to metre `s`, all of it on the floor. */
   lay(race: Race, s: number, lat: number): void {
@@ -26,6 +27,19 @@ export class Foam {
       const f = samples[n], most = Math.max(0, f.half - wide), x = f.inner ? Math.sign(lat) * Math.max(f.inner + wide, Math.abs(lat)) : lat;
       this.path.push({ lat: f.closed ? x : Math.max(-most, Math.min(most, x)), at: this.age });
     }
+  }
+  /** What it has laid since the last time it was asked. */
+  news(): number[] {
+    const more = this.path.slice(this.told).map((x) => x.lat);
+    this.told = this.path.length;
+    return more;
+  }
+  /** One poured on another machine, `s` where it begins: exactly there. */
+  static heard(race: Race, by: Ball, s: number, lats: number[]): void {
+    let x = race.foams.find((f) => f.owner === by.slot && f.s === s);
+    if (!x) race.foams.push((x = new Foam(race, by, s)));
+    for (const lat of lats) x.path.push({ lat, at: x.age });
+    x.told = x.path.length;
   }
   get end(): number {
     return this.s + this.path.length - 1;
@@ -62,7 +76,7 @@ export class Foam {
     if (!this.lies) return;
     if (this.pours) {
       this.pours = this.age < race.tuning.soapPour && by.body.isEnabled() && by.skid <= 0 && by.finished < 0 && !by.bouncing && by.s >= this.s && Foam.fits(race, by);
-      if (this.pours) this.lay(race, by.s - SOAP.back, by.lat);
+      if (this.pours && !by.led) this.lay(race, by.s - SOAP.back, by.lat);
     }
     if (!this.pours) this.clear ||= !this.under(race, by, 1);
     for (const b of race.balls) {
@@ -70,7 +84,7 @@ export class Foam {
       // (a giant takes it all away stuck to it, and never notices)
       if (b.big) {
         if (this.under(race, b, b.size * 0.4)) this.wiped = 0;
-      } else if (this.under(race, b) && b.slips(race)) by.events.push({ kind: 'slid', force: b.slot });
+      } else if (!b.led && this.under(race, b) && b.slips(race)) race.did(by, b, 'slid');
     }
   }
 }

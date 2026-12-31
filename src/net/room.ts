@@ -1,83 +1,100 @@
-// The rooms, on the server: each with a code, up to eight seats, its course, who moves the rivals and when it starts; and what each one says handed to the rest, as late as asked. It knows nothing of the game. For now started only by `npm run dev` (vite.config.ts).
-import type { Server } from 'node:http';
-import { WebSocketServer, type WebSocket } from 'ws';
+// A room: up to eight seats, who is which ball, its course, who moves the rivals and when it starts; and what each one says handed to the rest. It knows nothing of the game, nor of where it runs (src/cloud/).
+import { LEAST, SEATS, START, type Asks, type Tells } from './talk.ts';
 
-export const PATH = '/sala', SEATS = 8, LEAST = 2; // (fewer than that is not with friends)
-const START = 3600; // ms from the host's word to the start: the lights' three seconds and a bit
-const LETTERS = 'BCDFGHKLMNPRSTX', LONG = 4; // of a code: with no vowels it never spells a word, and none sounds like another one
-const LINGERS = 60000; // ms an empty room waits for somebody to come back (all of them reload at once for another course)
-const BEAT = { every: 1000, dead: 4000 }; // ms between asking each one whether it is there, and with no answer, or in a race with nothing said of its ball, gone
-const BIGGEST = 64 * 1024; // bytes of a message
+const BEAT = { every: 1000, dead: 10000, race: 4000 }; // ms between looks at who is still there; with nothing heard, or in a race nothing said of its ball, gone
+const LOADS = 30000; // ms to have the course loaded, or it goes without them
+const BIGGEST = 64 * 1024, MOST = 200; // letters of a message, and messages of one page in a second (it says some 22)
 
-/** Who is in the room, by seat: all of them, those with the course ready, those in this race; and who gives the start and moves the balls of whoever isn't in it. */
-export interface Who { people: number[]; ready: number[]; racing: number[]; host: number }
-/** What the server says; and each page. `said` goes through as it is. */
-export type Tells =
-  | { kind: 'hello'; code: string; seat: number; seed: number; delay: number }
-  | { kind: 'no'; why: 'full' | 'none' }
-  | { kind: 'pong'; sent: number; now: number }
-  | ({ kind: 'who' } & Who)
-  | { kind: 'delay'; ms: number }
-  | { kind: 'course' }
-  | { kind: 'go'; round: number; at: number }
-  | { kind: 'balls'; round: number; said: unknown[] };
-export type Asks =
-  | { kind: 'ping'; sent: number }
-  | { kind: 'ready' }
-  | { kind: 'begin' } // (these two, only the host)
-  | { kind: 'another' }
-  | { kind: 'delay'; ms: number }
-  | { kind: 'balls'; round: number; said: unknown[] };
-
+const SKINS = Array.from({ length: SEATS }, (_, i) => i);
 const now = () => performance.now();
 const luck = () => 1 + Math.floor(Math.random() * 999999);
 
-/** Somebody in it. `who` = what tells them from the rest, if they come back; `racing` = in the race since its start; `said` = when it last said how its ball goes. */
-interface Person { ws: WebSocket; who: string; ready: boolean; racing: boolean; said: number; out: (does: () => void) => void }
+/** The way to a page. */
+export interface Line { send(text: string): void; close(): void }
+/** What it asks of where it runs: `idle` = ms with nobody doing anything before it closes, `tries` = whether a delay can be made up, `may` = whether there is a race left today, `shuts` = it has closed. */
+export interface Rules { idle: number; tries: boolean; may: () => Promise<boolean>; shuts: () => void }
+/** What a page does to its room, once in it. */
+export interface Seat { hears: (raw: unknown) => void; leaves: () => void }
 
-class Room {
+/** Somebody in it. `who` = what tells them from the rest, if they come back; `racing` = in the race since its course was chosen, `at` = how far on its way to the start; `said` = when it last said how its ball goes, `heard` = anything, `many` = how much in this second. */
+interface Person { line: Line; heard: number; many: number; who: string; skin: number; set: boolean; racing: boolean; at: 'loading' | 'near' | 'ready'; said: number; out: (does: () => void) => void }
+
+export class Room {
   readonly code: string;
   private seats: (Person | null)[] = Array(SEATS).fill(null);
   private had: string[] = Array(SEATS).fill(''); // who was the last in each: it is kept for them while there is another
   private maker = '';
-  private seed: number;
+  private seed: number; // the same course every time, for the checks; 0 = luck's
   private delay = 0;
   private round = 0;
-  private empties: () => void;
-  private closing: ReturnType<typeof setTimeout> | undefined;
+  private stage: 'room' | 'loading' | 'landing' | 'race' = 'room';
+  private late: ReturnType<typeof setTimeout> | null = null;
+  private rules: Rules;
+  private beat: ReturnType<typeof setInterval> | null = null;
+  private used = now(); // when somebody last did something
+  private asking = false; // whether there is a race left
+  shut = false;
 
-  constructor(code: string, seed: number, empties: () => void) {
+  constructor(code: string, seed: number, rules: Rules) {
     this.code = code;
     this.seed = seed;
-    this.empties = empties;
+    this.rules = rules;
   }
-  /** false = there is no seat left. */
-  enters(ws: WebSocket, who: string): boolean {
+  get people(): number {
+    return this.seats.filter(Boolean).length;
+  }
+  /** null = there is no seat left. */
+  enters(line: Line, who: string, wants: number): Seat | null {
     const free = this.seats.flatMap((x, i) => (x ? [] : [i])), i = free.find((k) => who && this.had[k] === who) ?? free.find((k) => !this.had[k]) ?? free[0];
-    if (i === undefined) return false;
-    clearTimeout(this.closing);
+    if (i === undefined) return null;
     this.maker ||= who;
-    const me: Person = { ws, who, ready: false, racing: false, said: 0, out: this.later() }, inward = this.later();
+    this.used = now();
+    this.beat ??= setInterval(() => this.beats(), BEAT.every);
+    const me: Person = { line, heard: now(), many: 0, who, skin: this.free(wants) ? wants : SKINS.find((x) => this.free(x))!, set: false, racing: false, at: 'loading', said: Infinity, out: this.later() }, inward = this.later();
     this.seats[i] = me;
     this.had[i] = who;
-    this.tell(me, { kind: 'hello', code: this.code, seat: i, seed: this.seed, delay: this.delay });
+    this.tell(me, { kind: 'hello', code: this.code, seat: i, delay: this.delay });
     this.who();
-    ws.on('message', (raw) => {
-      let x: Asks;
-      try { x = JSON.parse(String(raw)); } catch { return ws.terminate(); }
-      inward(() => this.seats[i] === me && this.hears(me, x));
-    });
-    ws.on('close', () => {
-      this.seats[i] = null;
-      this.who();
-      if (!this.seats.some(Boolean)) this.closing = setTimeout(this.empties, LINGERS), this.closing.unref();
-    });
-    return true;
+    return {
+      hears: (raw) => {
+        if (this.seats[i] !== me) return;
+        let x: Asks | null = null;
+        try { if (typeof raw === 'string' && raw.length <= BIGGEST && ++me.many <= MOST) x = JSON.parse(raw); } catch { /* not understood */ }
+        if (typeof x?.kind !== 'string') return this.cuts(me);
+        me.heard = now();
+        inward(() => this.seats[i] === me && this.hears(me, x));
+      },
+      leaves: () => this.leaves(me),
+    };
   }
-
-  /** Out with whoever is in the race and says nothing: its page is asleep, and its ball would stand there. */
-  beats(): void {
-    for (const p of this.seats) if (p?.racing && now() - p.said > BEAT.dead) p.ws.terminate();
+  private leaves(me: Person): void {
+    const i = this.seats.indexOf(me);
+    if (i < 0) return;
+    this.seats[i] = null;
+    if (this.stage !== 'room' && !this.seats.some((x) => x?.racing)) this.stage = 'room'; // (whoever came in halfway doesn't wait for nobody)
+    this.who();
+    this.gets();
+    if (this.seats.some(Boolean)) return;
+    if (this.beat) clearInterval(this.beat);
+    this.beat = null;
+  }
+  /** Out with it: a line may be dead and never say it closed. */
+  private cuts(p: Person): void {
+    p.line.close();
+    this.leaves(p);
+  }
+  /** Out with whoever says nothing (a cable pulled out closes nothing), or is in the race and says nothing of its ball: its page is asleep, and the ball would stand there. And with all of them, if nobody is using it. */
+  private beats(): void {
+    const t = now();
+    for (const p of this.seats) if (p) (p.many = 0), (t - p.heard > BEAT.dead || (p.racing && t - p.said > BEAT.race)) && this.cuts(p);
+    if (t - this.used > this.rules.idle) this.shuts();
+  }
+  private shuts(): void {
+    this.shut = true;
+    this.delay = 0;
+    this.all({ kind: 'closed' });
+    for (const p of this.seats) if (p) this.cuts(p);
+    this.rules.shuts();
   }
   /** Whoever made the room, or else the first in it; in the middle of a race, of those who are in it. */
   private host(): Person | undefined {
@@ -86,28 +103,66 @@ class Room {
   }
   private hears(me: Person, x: Asks): void {
     const all = this.seats.filter((p) => p !== null), hosts = me === this.host();
+    if (x.kind !== 'ping' && x.kind !== 'balls') this.used = now();
     if (x.kind === 'ping') { const t = now(); this.tell(me, { kind: 'pong', sent: x.sent, now: t }); }
-    if (x.kind === 'balls') me.said = now();
+    if (x.kind === 'balls' && this.stage === 'race') me.said = now(); // (one from the race before may still come)
     if (x.kind === 'balls') for (const p of all) if (p !== me && p.racing && me.racing) this.tell(p, x);
-    if (x.kind === 'ready') (me.ready = true), this.who();
-    if (x.kind === 'begin' && hosts && all.length >= LEAST && all.every((p) => p.ready)) {
-      for (const p of all) (p.racing = true), (p.said = now() + START);
-      this.round++;
-      this.who();
-      this.all({ kind: 'go', round: this.round, at: now() + START });
+    if (x.kind === 'skin' && !me.racing && this.free(x.skin)) (me.skin = x.skin), this.who();
+    if (x.kind === 'set') (me.set = !!x.on), this.who();
+    if (x.kind === 'begin' && this.can(me) && !this.asking) {
+      this.asking = true;
+      this.rules.may().then((yes) => (yes ? this.can(me) && this.begins() : this.all({ kind: 'spent' })), (e) => console.error(e)).finally(() => (this.asking = false));
     }
-    if (x.kind === 'another' && hosts) (this.seed = luck()), this.all({ kind: 'course' });
-    if (x.kind === 'delay') (this.delay = Math.max(0, Math.min(1000, Number(x.ms) || 0))), this.all({ kind: 'delay', ms: this.delay });
+    if (x.kind === 'back' && hosts && this.stage === 'race') {
+      for (const p of all) (p.racing = false), (p.set = false), (p.said = Infinity);
+      this.stage = 'room';
+      this.who();
+      this.all({ kind: 'back' });
+    }
+    if ((x.kind === 'near' || x.kind === 'ready') && me.racing) (me.at = x.kind), this.gets();
+    if (x.kind === 'delay' && this.rules.tries) (this.delay = Math.max(0, Math.min(1000, Number(x.ms) || 0))), this.all({ kind: 'delay', ms: this.delay });
+  }
+  /** From the room, once all are set; from the end of a race, straight to another. */
+  private can(me: Person): boolean {
+    const all = this.seats.filter((p) => p !== null);
+    return me === this.host() && all.length >= LEAST && (this.stage === 'race' || (this.stage === 'room' && all.every((p) => p.set)));
+  }
+  private begins(): void {
+    for (const p of this.seats) if (p) (p.racing = true), (p.at = 'loading'), (p.said = Infinity);
+    this.stage = 'loading';
+    this.who();
+    this.all({ kind: 'course', round: ++this.round, seed: this.seed || luck() });
+    const { round } = this;
+    if (this.late) clearTimeout(this.late);
+    this.late = setTimeout(() => { if (this.round === round) for (const p of this.seats) if (p?.racing && p.at !== 'ready') this.cuts(p); }, LOADS);
+  }
+  /** All of them got as far as that: on. */
+  private gets(): void {
+    const racing = this.seats.filter((x) => x?.racing) as Person[];
+    if (this.stage === 'loading' && racing.every((p) => p.at !== 'loading')) {
+      this.stage = 'landing';
+      for (const p of racing) this.tell(p, { kind: 'near' });
+    }
+    if (this.stage === 'landing' && racing.every((p) => p.at === 'ready')) {
+      this.stage = 'race';
+      if (this.late) clearTimeout(this.late);
+      const at = now() + START;
+      for (const p of racing) (p.said = at), this.tell(p, { kind: 'go', round: this.round, at });
+    }
+  }
+  private free(skin: number): boolean {
+    return SKINS.includes(skin) && !this.seats.some((x) => x?.skin === skin);
   }
   private who(): void {
+    const rest = SKINS.filter((x) => this.free(x)), skins = this.seats.map((x) => x?.skin ?? rest.shift()!);
     const which = (is: (x: Person) => boolean) => this.seats.flatMap((x, i) => (x && is(x) ? [i] : [])), host = this.host();
-    this.all({ kind: 'who', people: which(() => true), ready: which((x) => x.ready), racing: which((x) => x.racing), host: host ? this.seats.indexOf(host) : -1 });
+    this.all({ kind: 'who', people: which(() => true), set: which((x) => x.set), racing: which((x) => x.racing), host: host ? this.seats.indexOf(host) : -1, skins });
   }
   private all(x: Tells): void {
     for (const p of this.seats) if (p) this.tell(p, x);
   }
-  private tell({ ws, out }: Person, x: Tells): void {
-    out(() => ws.readyState === ws.OPEN && ws.send(JSON.stringify(x)));
+  private tell({ line, out }: Person, x: Tells): void {
+    out(() => line.send(JSON.stringify(x)));
   }
   /** Half the delay on the way in and half on the way out, so the clocks agree on it too; never one before another that left sooner. */
   private later(): Person['out'] {
@@ -117,39 +172,4 @@ class Room {
       at <= now() ? does() : setTimeout(does, at - now());
     };
   }
-}
-
-/** At `/sala?codigo=BCDF`, that room; with no code, a new one (`semilla`, its course). `yo` = whatever the page is known by. */
-export function rooms(server: Server): void {
-  const door = new WebSocketServer({ noServer: true, maxPayload: BIGGEST }), open = new Map<string, Room>(), heard = new Map<WebSocket, number>();
-  const make = (seed: number): Room => {
-    let code = '';
-    do code = Array.from({ length: LONG }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join(''); while (open.has(code));
-    const room = new Room(code, seed, () => open.delete(code));
-    open.set(code, room);
-    return room;
-  };
-  // (a cable pulled out closes nothing; the browser answers by itself, however busy or hidden the page)
-  const beats = setInterval(() => {
-    for (const [ws, at] of heard) now() - at > BEAT.dead ? ws.terminate() : ws.ping();
-    for (const room of open.values()) room.beats();
-  }, BEAT.every);
-  beats.unref();
-  server.on('close', () => clearInterval(beats));
-
-  server.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url ?? '', 'http://x');
-    // (only pages of this same address: any other open in the browser could talk to it)
-    if (url.pathname !== PATH) return;
-    if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return void socket.destroy();
-    door.handleUpgrade(req, socket, head, (ws) => {
-      heard.set(ws, now());
-      ws.on('pong', () => heard.set(ws, now()));
-      ws.on('close', () => heard.delete(ws));
-      ws.on('error', () => ws.terminate());
-      const code = url.searchParams.get('codigo')?.toUpperCase(), room = code ? open.get(code) : make(Number(url.searchParams.get('semilla')) || luck());
-      const why = !room ? 'none' : room.enters(ws, url.searchParams.get('yo') ?? '') ? null : 'full';
-      if (why) ws.send(JSON.stringify({ kind: 'no', why } satisfies Tells)), ws.close();
-    });
-  });
 }

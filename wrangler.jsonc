@@ -1,0 +1,15 @@
+{
+  // How Cloudflare serves the game: the built files, and at /sala the rooms to play with friends (src/cloud/worker.ts)
+  "name": "sling-rush",
+  "compatibility_date": "2026-12-01",
+  "main": "src/cloud/worker.ts",
+  "send_metrics": false,
+  "assets": { "directory": "./dist", "binding": "ASSETS", "not_found_handling": "404-page", "run_worker_first": ["/sala"] },
+  // Besides these, the password to make a room, a secret: `npx wrangler secret put ROOMS_KEY` (here, .dev.vars). With none there are no rooms.
+  // What is free: 100,000 a day (20 messages count as one); a race of 3 min spends some 1500 with eight people, 600 with three.
+  "vars": { "ROOMS_OPEN": "10", "RACES_A_DAY": "50", "IDLE_MINUTES": "15", "LINGER_SECONDS": "60" },
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "RoomObject" }, { "name": "DESK", "class_name": "Desk" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject", "Desk"] }],
+  // Times one address can knock (going in, making a room) in a minute: there are 50,625 codes to try
+  "ratelimits": [{ "name": "KNOCKS", "namespace_id": "1", "simple": { "limit": 60, "period": 60 } }]
+}
