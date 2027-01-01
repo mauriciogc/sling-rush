@@ -24,6 +24,7 @@ import { adjust, BLOW, LEVEL, points, settings, shaken, SHOWN } from './settings
 import { Loader, placeOf, type Place } from './loader.ts';
 import { Menu } from './menu.ts';
 import { Scenery } from './scene.ts';
+import { portrait } from './portrait.ts';
 import { NAMES, SKINS } from './skin.ts';
 import { PAINTS } from './toon.ts';
 import { Flume } from './flume.ts';
@@ -196,7 +197,8 @@ export class Game {
 
   /** What that ball is called in the notices: the rival, or among friends the ball itself. */
   private named(i: number): string {
-    return this.together ? NAMES[SKINS.indexOf(this.fluffs[i].skin)] : RIVALS[i - 1].name;
+    const { skin } = this.fluffs[i];
+    return this.together ? skin.name ?? NAMES[SKINS.indexOf(skin)] : RIVALS[i - 1].name;
   }
   /** With a menu, open now. `pick` = the course each time you play: itself, or its seed. */
   withMenu(root: HTMLElement, worker: Worker, pick: () => Course | number): void {
@@ -210,7 +212,8 @@ export class Game {
     const menu = this.menu!, toMenu = () => this.toMenu();
     return (this.friends = new Friends({
       menu, toMenu, unseen: () => this.unseen(),
-      goes: (which, skins) => { if (!menu.on) toMenu(); menu.dress(skins), menu.play(which); },
+      pictures: (skin) => portrait(this.renderer, skin),
+      goes: (which, skins, looks) => { if (!menu.on) toMenu(); menu.dress(skins, looks), menu.play(which); },
       renews: () => { if (this.over && !this.result && this.hud.panel.on) this.ended(true); },
       note: (x) => this.hud.note(x),
       sure: (what, yes, back) => this.hud.sure(what, yes, back),

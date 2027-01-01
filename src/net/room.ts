@@ -1,5 +1,6 @@
 // A room: up to eight seats, who is which ball, its course, who moves the rivals and when it starts; and what each one says handed to the rest. It knows nothing of the game, nor of where it runs (src/cloud/).
 import type { Recipe } from '../sim/pieces.ts';
+import { lookOf, type Look } from './look.ts';
 import { LEAST, SEATS, START, type Asks, type Tells } from './talk.ts';
 
 const BEAT = { every: 1000, dead: 10000, race: 4000 }; // ms between looks at who is still there; with nothing heard, or in a race nothing said of its ball, gone
@@ -17,8 +18,8 @@ export interface Rules { idle: number; tries: boolean; may: () => Promise<boolea
 /** What a page does to its room, once in it. */
 export interface Seat { hears: (raw: unknown) => void; leaves: () => void }
 
-/** Somebody in it. `who` = what tells them from the rest, if they come back; `racing` = in the race since its course was chosen, `at` = how far on its way to the start; `said` = when it last said how its ball goes, `heard` = anything, `many` = how much in this second. */
-interface Person { line: Line; heard: number; many: number; who: string; skin: number; set: boolean; racing: boolean; at: 'loading' | 'near' | 'ready'; said: number; out: (does: () => void) => void }
+/** Somebody in it. `who` = what tells them from the rest, if they come back; `look` = how their ball is painted, and then `skin` is only the one most like it; `racing` = in the race since its course was chosen, `at` = how far on its way to the start; `said` = when it last said how its ball goes, `heard` = anything, `many` = how much in this second. */
+interface Person { line: Line; heard: number; many: number; who: string; skin: number; look: Look | null; set: boolean; racing: boolean; at: 'loading' | 'near' | 'ready'; said: number; out: (does: () => void) => void }
 
 export class Room {
   readonly code: string;
@@ -46,13 +47,13 @@ export class Room {
     return this.seats.filter(Boolean).length;
   }
   /** null = there is no seat left. */
-  enters(line: Line, who: string, wants: number): Seat | null {
+  enters(line: Line, who: string, wants: number, painted?: unknown): Seat | null {
     const free = this.seats.flatMap((x, i) => (x ? [] : [i])), i = free.find((k) => who && this.had[k] === who) ?? free.find((k) => !this.had[k]) ?? free[0];
     if (i === undefined) return null;
     this.maker ||= who;
     this.used = now();
     this.beat ??= setInterval(() => this.beats(), BEAT.every);
-    const me: Person = { line, heard: now(), many: 0, who, skin: this.free(wants) ? wants : SKINS.find((x) => this.free(x))!, set: false, racing: false, at: 'loading', said: Infinity, out: this.later() }, inward = this.later();
+    const look = lookOf(painted), me: Person = { line, heard: now(), many: 0, who, skin: look || this.free(wants) ? wants : SKINS.find((x) => this.free(x))!, look, set: false, racing: false, at: 'loading', said: Infinity, out: this.later() }, inward = this.later();
     this.seats[i] = me;
     this.had[i] = who;
     this.tell(me, { kind: 'hello', code: this.code, seat: i, delay: this.delay });
@@ -109,7 +110,10 @@ export class Room {
     if (x.kind === 'ping') { const t = now(); this.tell(me, { kind: 'pong', sent: x.sent, now: t }); }
     if (x.kind === 'balls' && this.stage === 'race') me.said = now(); // (one from the race before may still come)
     if (x.kind === 'balls') for (const p of all) if (p !== me && p.racing && me.racing) this.tell(p, x);
-    if (x.kind === 'skin' && !me.racing && this.free(x.skin)) (me.skin = x.skin), this.who();
+    if (x.kind === 'skin' && !me.racing) {
+      const look = lookOf(x.look);
+      if (look || this.free(x.skin)) (me.skin = x.skin), (me.look = look), this.who();
+    }
     if (x.kind === 'set') (me.set = !!x.on), this.who();
     if (x.kind === 'own' && hosts && this.stage === 'room') {
       const recipe = this.rules.sound(x.recipe);
@@ -161,13 +165,19 @@ export class Room {
       for (const p of racing) (p.said = at), this.tell(p, { kind: 'go', round: this.round, at });
     }
   }
+  /** Whether nobody is that one of the eight. */
   private free(skin: number): boolean {
-    return SKINS.includes(skin) && !this.seats.some((x) => x?.skin === skin);
+    return SKINS.includes(skin) && !this.seats.some((x) => x && !x.look && x.skin === skin);
+  }
+  /** Which of the eight each seat is. A painted one takes the one most like it out of the race, so no rival looks like it; but that one is still there for whoever wants it. */
+  private skins(): number[] {
+    const rest = SKINS.filter((x) => this.free(x)), takes = (x: number) => rest.splice(Math.max(0, rest.indexOf(x)), 1)[0];
+    const painted = this.seats.map((x) => (x?.look ? takes(x.skin) : -1));
+    return this.seats.map((x, i) => (x?.look ? painted[i] : x?.skin ?? rest.shift()!));
   }
   private who(): void {
-    const rest = SKINS.filter((x) => this.free(x)), skins = this.seats.map((x) => x?.skin ?? rest.shift()!);
     const which = (is: (x: Person) => boolean) => this.seats.flatMap((x, i) => (x && is(x) ? [i] : [])), host = this.host();
-    this.all({ kind: 'who', people: which(() => true), set: which((x) => x.set), racing: which((x) => x.racing), host: host ? this.seats.indexOf(host) : -1, skins, own: this.made(host)?.parts.length ?? 0 });
+    this.all({ kind: 'who', people: which(() => true), set: which((x) => x.set), racing: which((x) => x.racing), host: host ? this.seats.indexOf(host) : -1, skins: this.skins(), looks: this.seats.map((x) => x?.look ?? null), own: this.made(host)?.parts.length ?? 0 });
   }
   private all(x: Tells): void {
     for (const p of this.seats) if (p) this.tell(p, x);

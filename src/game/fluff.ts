@@ -203,10 +203,10 @@ export class Fluff {
     if (this.plain) this.thud.kick(Math.min(HOP.land[2], HOP.land[0] + HOP.land[1] * force));
     else this.kick(Math.min(11, force * 0.7));
   }
-  /** Another one of the eight, from now on. */
+  /** Another one, from now on. */
   dress(skin: Skin): void {
     this.skin = skin;
-    this.paint.wear(skin);
+    this.paint.wear(this.worn === null ? skin : dyed(this.worn));
   }
   /** What its hands are made of. */
   get rubber(): THREE.Material {

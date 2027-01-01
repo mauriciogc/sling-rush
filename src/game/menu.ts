@@ -16,12 +16,13 @@ import { lamps, SUN } from './scene.ts';
 import { Ramp } from './ramp.ts';
 import { NAMES, SKINS, type Skin } from './skin.ts';
 import { dressed, keeps, mine, type Mine, paints } from './mine.ts';
+import type { Look } from '../net/look.ts';
 import { inked, island, painted } from './speed.ts';
 import { FORT, Sky, SPEED } from './toon.ts';
 import { type Use, Yours } from './yours.ts';
 
 const SKIN_KEY = 'racer.ball'; // which of the eight you are, saved in this browser
-const MINE = SKINS.length, ALL = [...SKINS.keys(), MINE]; // the ninth on the bar: the one you paint (mine.ts); never in a friends' room, for now
+const MINE = SKINS.length, ALL = [...SKINS.keys(), MINE]; // the ninth on the bar: the one you paint (mine.ts)
 /** m from the menu's middle: to the right, up, and ahead. */
 const HOOP = [5.1, 7.6, -7.6], SMALL = 0.62, EYE = [-0.9, 5.2, -16.8], LOOK = [0, 5.2, -6.6], BAR = [0, 42, -34];
 const GIVES = 0.02; // rad the ring gives toward whoever swings from it
@@ -101,9 +102,9 @@ export class Menu {
   private fluffs: Fluff[];
   private plays: (which?: number | Recipe) => void;
   private yours: Yours;
-  /** With friends: one more choice, before Ajustes; in a room, what comes up instead of the first choices, and who is taken already and what is done with the one chosen. */
+  /** With friends: one more choice, before Ajustes; in a room, what comes up instead of the first choices, which of the eight are taken already, and what is done with the one chosen (`worn`). */
   more: (() => Choice) | null = null;
-  room: { opens: (at: number) => void; taken: () => number[]; takes: (skin: number) => void } | null = null;
+  room: { opens: (at: number) => void; taken: () => number[]; takes: () => void } | null = null;
 
   constructor(root: HTMLElement, fluffs: Fluff[], plays: (which?: number | Recipe) => void, tried: (r: Recipe) => Promise<Tried>) {
     this.root = root;
@@ -149,9 +150,13 @@ export class Menu {
     return mine().on ? MINE : this.own;
   }
   /** Of the eight, the last you were. */
-  get own(): number {
+  private get own(): number {
     const saved = Number(localStorage.getItem(SKIN_KEY));
     return SKINS[saved] ? saved : 0;
+  }
+  /** What the player is, for the room: one of the eight; or how it is painted, and the one most like it. */
+  get chosen(): { skin: number; look: Look | null } {
+    return this.skin === MINE ? { skin: this.twin, look: this.paint } : { skin: this.skin, look: null };
   }
 
   get on(): boolean {
@@ -208,7 +213,7 @@ export class Menu {
   /** Lets go, and off: also straight from the end of a race. */
   play(which?: number | Recipe): void {
     // (from the balls on the bar, the camera doesn't wait to come down)
-    if (this.phase === 'pick') this.cam.cut = true;
+    if (this.phase === 'pick' || this.phase === 'paint') this.cam.cut = true;
     for (const x of this.fluffs) x.dye(null);
     this.swing.v = -3.4;
     this.fluffs[0].feel('effort', WINDS + 0.1);
@@ -217,6 +222,8 @@ export class Menu {
   }
   private show(p: Phase, at = 0): void {
     if (this.phase === 'pick') for (const x of this.hung) x.dye(null);
+    // (what wasn't saved is dropped, also if a race of the room takes it out of there)
+    if (this.phase === 'paint' && p !== 'paint') (this.paint = mine()), this.repaint();
     this.phase = p;
     this.yours.shuts();
     if (p === 'list') this.room ? this.room.opens(at) : this.list(at);
@@ -226,7 +233,7 @@ export class Menu {
     for (const x of ['pick', 'paint', 'winds'] as const) this.root.classList.toggle(x, p === x);
     this.root.classList.toggle('clouds', p === 'clouds');
     this.fluffs.forEach((x, i) => (x.root.visible = x.stretched.visible = !i || (p !== 'list' && p !== 'winds')));
-    this.spare.root.visible = this.spare.stretched.visible = (p === 'pick' || p === 'paint') && !this.room;
+    this.spare.root.visible = this.spare.stretched.visible = p === 'pick' || p === 'paint';
     this.bars.forEach((b) => (b.visible = p === 'pick' || p === 'paint'));
     if (p !== 'pick' && p !== 'paint') (this.close.visible = false), (this.near = 0);
   }
@@ -264,8 +271,8 @@ export class Menu {
     this.repaint();
     paints(this.panel, this.paint, {
       changes: () => this.repaint(), // (it stays as they left it, from the front or from behind, and never rolls in here: from so close it made the user dizzy)
-      back: () => ((this.paint = mine()), this.repaint(), this.show('pick')),
-      keep: () => (keeps({ ...this.paint, on: true }), this.wear(MINE), this.show('list')),
+      back: () => this.show('pick'),
+      keep: () => (keeps({ ...this.paint, on: true }), this.wear(MINE), this.room?.takes(), this.show('list')),
     });
   }
   private repaint(): void {
@@ -280,37 +287,35 @@ export class Menu {
   private get hung(): Fluff[] {
     return [...this.fluffs, this.spare];
   }
-  /** How many there are to choose from. */
-  private get count(): number {
-    return this.room ? SKINS.length : ALL.length;
-  }
   private free(skin: number): boolean {
-    return skin < this.count && !this.room?.taken().includes(skin);
+    return !this.room?.taken().includes(skin);
   }
-  /** Who is which, the player first. */
-  dress(skins: number[]): void {
-    skins.forEach((x, i) => this.fluffs[i].dress(SKINS[(this.worn[i] = x)]));
-    this.skin = skins[0];
+  /** Who is which in a race of the room, the player first, and how the painted ones look. */
+  dress(skins: number[], looks: (Look | null)[]): void {
+    skins.forEach((x, i) => this.fluffs[i].dress(looks[i] ? dressed(looks[i]) : SKINS[x]));
+    this.worn = looks[0] ? [MINE, ...skins.slice(1), skins[0]] : [...skins, MINE];
+    this.skin = this.worn[0];
   }
   /** Up, down, left, right, yes, no: from the keys, the pad or the pointer. */
   private act(a: string): void {
     if (a === 'start') a = 'yes';
     if (this.phase === 'list') this.panel.act(a);
     else if (this.phase === 'pick') {
-      const n = this.count, step = a === 'left' ? -1 : a === 'right' ? 1 : this.rows > 1 && (a === 'up' || a === 'down') ? Math.ceil(n / 2) : 0;
+      const n = ALL.length, step = a === 'left' ? -1 : a === 'right' ? 1 : this.rows > 1 && (a === 'up' || a === 'down') ? Math.ceil(n / 2) : 0;
       // (past those somebody else is; in two rows, the one above or below, or the next)
       for (let i = 0, next = this.wants; step && i < n; i++) if (this.free((next = (next + (i && Math.abs(step) > 1 ? 1 : step) + n) % n))) { this.wants = next; break; }
       if (a === 'yes' && this.wants === MINE) return this.painting();
-      if (a === 'yes' && !this.room) keeps({ ...mine(), on: false });
-      if (a === 'yes') this.wear(this.wants), localStorage.setItem(SKIN_KEY, String(this.skin)), this.room?.takes(this.skin);
+      if (a === 'yes') keeps({ ...mine(), on: false });
+      if (a === 'yes') this.wear(this.wants), localStorage.setItem(SKIN_KEY, String(this.skin)), this.room?.takes();
       if (a === 'yes' || a === 'no') this.show('list', a === 'no' ? (this.room ? 1 : 2) : 0); // (back on "Elegir bola")
     } else if (this.phase === 'paint') {
       if (a === 'turn') this.spin.to += Math.PI;
       else this.panel.act(a);
     }
   }
-  /** The player is that one from now on; whoever was, gets the player's. */
-  wear(skin: number): void {
+  /** The player is that one from now on, null = theirs; whoever was, gets the player's. */
+  wear(wants: number | null): void {
+    const skin = wants ?? MINE;
     const { worn } = this, swap = (i: number, j: number) => ([worn[i], worn[j]] = [worn[j], worn[i]]);
     swap(0, worn.indexOf(skin));
     // (yours never races against you; and while you are it, the one most like it stays out)
@@ -326,7 +331,7 @@ export class Menu {
   /** The one on the bar under the pointer. */
   private nearest(e: MouseEvent): number | null {
     if (!this.camera) return null;
-    const far = this.spots.slice(0, this.count).map((p) => { const q = p.clone().project(this.camera!); return Math.hypot(((q.x + 1) / 2) * innerWidth - e.clientX, ((1 - q.y) / 2) * innerHeight - e.clientY); }), best = far.indexOf(Math.min(...far));
+    const far = this.spots.map((p) => { const q = p.clone().project(this.camera!); return Math.hypot(((q.x + 1) / 2) * innerWidth - e.clientX, ((1 - q.y) / 2) * innerHeight - e.clientY); }), best = far.indexOf(Math.min(...far));
     const next = this.spots[0].clone().project(this.camera).x - this.spots[1].clone().project(this.camera).x;
     return far[best] < Math.abs(next) * innerWidth * 0.3 ? best : null;
   }
@@ -399,7 +404,7 @@ export class Menu {
 
   /** m to the right, on its bar, that one hangs. */
   private place(skin: number): number {
-    const each = Math.ceil(this.count / this.rows), on = skin < each ? each : this.count - each;
+    const each = Math.ceil(ALL.length / this.rows), on = skin < each ? each : ALL.length - each;
     return ((skin % each) - (on - 1) / 2) * GAP;
   }
   /** Which way yours goes along it to be painted, and how far: away from the copper. */
@@ -408,7 +413,7 @@ export class Menu {
   }
   /** From the bar, or two, the eight of them, and yours. */
   private hang(dt: number): void {
-    const { rows, spin } = this, each = Math.ceil(this.count / rows), paints = this.phase === 'paint';
+    const { rows, spin } = this, each = Math.ceil(ALL.length / rows), paints = this.phase === 'paint';
     this.near += (+paints - this.near) * ease(7, dt);
     spin.at += Math.max(-PAINT.turns, Math.min(PAINT.turns, ((paints ? spin.to : Math.round(spin.at / Math.PI / 2) * Math.PI * 2) - spin.at) * 7)) * dt;
     this.bars.forEach((b, row) => ((b.visible = row < rows), this.put([BAR[0], BAR[1] - row * ROW, BAR[2]], b.position), b.scale.set(1, 1 - PAINT.thin * this.near, 1 - PAINT.thin * this.near)));
@@ -420,7 +425,6 @@ export class Menu {
     // (somebody took it meanwhile)
     if (!this.free(this.wants)) this.wants = SKINS.map((_, i) => (this.wants + i) % SKINS.length).find((x) => this.free(x))!;
     this.hung.forEach((x, i) => {
-      if (this.worn[i] >= this.count) return;
       const skin = this.worn[i], near = skin === MINE ? this.near : 0, free = this.free(skin), on = skin === this.wants, row = Math.floor(skin / each), t = this.time;
       this.dips[skin] += ((on ? 1 : 0) - this.dips[skin]) * ease(9, dt);
       const s = Math.sin(t * 1.7 + skin * 0.9) * 0.1, hook = this.put([this.place(skin) + (skin === MINE ? near * this.along : -this.near * PAINT.clear), BAR[1] - row * ROW, BAR[2]]);
@@ -490,7 +494,7 @@ export class Menu {
     const at = new THREE.Vector3(), to = new THREE.Vector3();
     if (this.phase === 'pick') {
       // (as far back as they need)
-      const { rows } = this, wide = Math.ceil(this.count / rows) * GAP + 2, tall = 6.4 + (rows - 1) * ROW, tan = Math.tan(THREE.MathUtils.degToRad(20)), far = Math.max(tall / 2 / tan, wide / 2 / tan / c.aspect), mid = BAR[1] - 1.9 - ((rows - 1) * ROW) / 2;
+      const { rows } = this, wide = Math.ceil(ALL.length / rows) * GAP + 2, tall = 6.4 + (rows - 1) * ROW, tan = Math.tan(THREE.MathUtils.degToRad(20)), far = Math.max(tall / 2 / tan, wide / 2 / tan / c.aspect), mid = BAR[1] - 1.9 - ((rows - 1) * ROW) / 2;
       this.put([0, mid + 0.4, BAR[2] - far], at), this.put([0, mid - 0.4, BAR[2]], to);
       (fov = 40), (soft = 6);
     } else if (this.phase === 'paint') {

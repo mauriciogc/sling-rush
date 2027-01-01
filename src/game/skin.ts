@@ -1,12 +1,10 @@
 // How the characters are painted: rubber in two flat tones and a glint, always lit from the same corner of the screen, and the face drawn right on the ball, so it gives with it.
 import * as THREE from 'three';
 import { RADIUS } from '../sim/race.ts';
+import { PATTERNS, type Pattern } from '../net/look.ts';
 import { glsl, TOOLS } from './toon.ts';
 
-export interface Skin { base: number; shade: number; glint: number; cheek: number; /** One of ours over it, in a second colour, with a shade of its own. */ pattern?: Pattern; second?: number; under?: number }
-/** By their number in the shader: none, and those of an ice cream: only that, no animals nor balls (user). They roll with it, under a face that stays put; still, they are as drawn here. Each goes on whole under the face or stops short of it by its own shape: never cut out round it (user: "se ve rara"). */
-export const PATTERNS = ['plain', 'drip', 'swirl', 'sprinkles', 'halves', 'waffle', 'ripple', 'cookie', 'dipped', 'lolly', 'cane', 'splashed'] as const;
-export type Pattern = (typeof PATTERNS)[number];
+export interface Skin { base: number; shade: number; glint: number; cheek: number; /** One of ours over it, in a second colour, with a shade of its own. */ pattern?: Pattern; second?: number; under?: number; /** What it is called, if it isn't one of the eight. */ name?: string }
 /** Ice creams (user, 2026-12-27), the player's first: vanilla, strawberry, mango, lemon, mint, blueberry, grape, bubble gum. */
 export const NAMES = ['Vainilla', 'Fresa', 'Mango', 'Limón', 'Menta', 'Mora azul', 'Uva', 'Chicle'];
 export const SKINS: Skin[] = [

@@ -2,8 +2,8 @@
 import type { Skin } from './skin.ts';
 
 const hex = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
-/** A ball seen from the front, as the logo's. */
-export const face = (s: Skin): string => `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="31" fill="#111935"/><circle cx="32" cy="32" r="27" fill="${hex(s.base)}"/><path d="M8 44a27 27 0 0 0 50.5-18 34 34 0 0 1-50.5 18z" fill="${hex(s.shade)}"/><g fill="${hex(s.cheek)}"><ellipse cx="15.5" cy="37" rx="4.5" ry="3"/><ellipse cx="48.5" cy="37" rx="4.5" ry="3"/></g><g fill="#111935"><ellipse cx="24" cy="26" rx="4" ry="7"/><ellipse cx="40" cy="26" rx="4" ry="7"/><path d="M22 38q10 4 20 0q-1 14-10 14t-10-14z"/></g><path d="M27 48q5-4 10 0q-2 4-5 4t-5-4z" fill="#ff6f8a"/></svg>`;
+/** A ball seen from the front, as the logo's; `on` = a picture of how it is painted (portrait.ts). */
+export const face = (s: Skin, on?: string): string => `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="31" fill="#111935"/>${on ? `<image href="${on}" x="5" y="5" width="54" height="54"/>` : `<circle cx="32" cy="32" r="27" fill="${hex(s.base)}"/><path d="M8 44a27 27 0 0 0 50.5-18 34 34 0 0 1-50.5 18z" fill="${hex(s.shade)}"/>`}<g fill="${hex(s.cheek)}"><ellipse cx="15.5" cy="37" rx="4.5" ry="3"/><ellipse cx="48.5" cy="37" rx="4.5" ry="3"/></g><g fill="#111935"><ellipse cx="24" cy="26" rx="4" ry="7"/><ellipse cx="40" cy="26" rx="4" ry="7"/><path d="M22 38q10 4 20 0q-1 14-10 14t-10-14z"/></g><path d="M27 48q5-4 10 0q-2 4-5 4t-5-4z" fill="#ff6f8a"/></svg>`;
 /** What to press: on the keyboard, and on the pad; panel.css shows the ones of whichever was used last. */
 export const cap = (keys: string, pad: string): string => [[keys, 'k'], [pad, 'p']].map(([all, by]) => all.split(' ').filter(Boolean).map((x) => `<kbd class="${by}">${ARROWS[x] === undefined ? x : `<svg viewBox="0 0 10 10"><path d="M5 1L9 6H6.2V9H3.8V6H1z" transform="rotate(${ARROWS[x]} 5 5)"/></svg>`}</kbd>`).join('')).join('');
 const BARS = '<svg class="bars" viewBox="0 0 44 32"><path d="M4 1h11l9 15-13 15H0l13-15zM23 1h11l9 15-13 15H19l13-15z"/></svg>';

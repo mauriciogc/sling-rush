@@ -1,19 +1,18 @@
 // Your own ball: what it is painted with, kept in this browser, and the sheet of the panel it is painted in.
 import type { Choice, Panel, Sheet } from './panel.ts';
-import { dyed, type Pattern, type Skin, SKINS } from './skin.ts';
+import { FLAVOURS as NAMES, type Flavour, type Look, type Pattern } from '../net/look.ts';
+import { dyed, type Skin, SKINS } from './skin.ts';
 
 const KEY = 'racer.mine';
 const own = (base: number, shade: number): Pick<Skin, 'base' | 'shade' | 'glint'> => ({ base, shade, glint: dyed(base).glint });
 /** Flavours, each with its shade: the eight's, and eight more. None so dark that the eyes would be lost on it. */
-const FLAVOURS = {
+const FLAVOURS: Record<Flavour, Pick<Skin, 'base' | 'shade' | 'glint'>> = {
   Vainilla: SKINS[0], Coco: own(0xeef1fb, 0xb3bfe0), Durazno: own(0xffc3a0, 0xe08a72), Mango: SKINS[2], Limón: SKINS[3], Pistache: own(0xbfe07a, 0x82ab45), Menta: SKINS[4], Turquesa: own(0x3fd0d8, 0x1f93ad),
   'Mora azul': SKINS[5], Zarzamora: own(0x7d74e8, 0x5147b4), Uva: SKINS[6], Chicle: SKINS[7], Fresa: SKINS[1], Coral: own(0xff7466, 0xcf4257), Cereza: own(0xe8446e, 0xa82458), Chocolate: own(0xa86a4a, 0x74402f),
 };
-type Flavour = keyof typeof FLAVOURS;
-const NAMES = Object.keys(FLAVOURS) as Flavour[];
 const DRAWN: Record<Pattern, string> = { plain: 'Liso', drip: 'Chorreado', swirl: 'Remolino', sprinkles: 'Chispas', halves: 'Mitades', waffle: 'Barquillo', ripple: 'Vetas', cookie: 'Galleta', dipped: 'Bañado', lolly: 'Paleta', cane: 'Bastón', splashed: 'Salpicado' };
 /** `on` = it is the one you are. */
-export interface Mine { body: Flavour; cheek: Flavour; pattern: Pattern; second: Flavour; on: boolean }
+export interface Mine extends Look { on: boolean }
 
 /** As it was saved; until then, as in the user's picture. */
 export function mine(): Mine {
@@ -25,9 +24,9 @@ export function mine(): Mine {
   return { body: flavour(was.body, 'Fresa'), cheek: flavour(was.cheek, 'Coral'), pattern: Object.hasOwn(DRAWN, was.pattern ?? '') ? was.pattern! : 'drip', second: flavour(was.second, 'Vainilla'), on: was.on === true };
 }
 export const keeps = (m: Mine): void => localStorage.setItem(KEY, JSON.stringify(m));
-export function dressed({ body, cheek, pattern, second }: Mine): Skin {
+export function dressed({ body, cheek, pattern, second }: Look): Skin {
   const { base, shade, glint } = FLAVOURS[body], over = FLAVOURS[second];
-  return { base, shade, glint, cheek: FLAVOURS[cheek].base, pattern, second: over.base, under: over.shade };
+  return { base, shade, glint, cheek: FLAVOURS[cheek].base, pattern, second: over.base, under: over.shade, name: pattern === 'plain' || second === body ? body : `${body} con ${second}` };
 }
 
 const hex = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
@@ -42,7 +41,7 @@ type Part = keyof typeof DRAWINGS;
 
 /** Opens it in that panel; what is changed is changed in `m`, there and then. */
 export function paints(panel: Panel, m: Mine, { changes, back, keep }: { changes: () => void; back: () => void; keep: () => void }): void {
-  const row = <T extends string>(what: Part, text: string, all: T[], shown: string[], at: () => T, set: (x: T) => void, off?: string): Choice => ({
+  const row = <T extends string>(what: Part, text: string, all: readonly T[], shown: string[], at: () => T, set: (x: T) => void, off?: string): Choice => ({
     text, icon: DRAWINGS[what], off, value: { all: shown, at: () => all.indexOf(at()) },
     does: (by = 1) => (set(all[(all.indexOf(at()) + by + all.length) % all.length]), changes()),
   });

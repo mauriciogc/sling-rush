@@ -170,7 +170,7 @@ export class RoomObject extends DurableObject<Env> {
     const seat = room.enters({
       send: (text) => { if (ours.readyState === WebSocket.OPEN) ours.send(text); },
       close: () => { try { ours.close(1000); } catch { /* already */ } },
-    }, (searchParams.get('yo') ?? '').slice(0, 64), Number(searchParams.get('bola') ?? 0));
+    }, (searchParams.get('yo') ?? '').slice(0, 64), Number(searchParams.get('bola') ?? 0), searchParams.get('pinta'));
     if (!seat) return refuses('full');
     this.ctx.storage.kv.put('empty', 0);
     ours.addEventListener('message', (e) => seat.hears(e.data));

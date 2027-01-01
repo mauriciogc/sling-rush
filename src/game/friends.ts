@@ -1,14 +1,16 @@
 // With friends: the screens (Con amigos, the code, the room), said and heard with the server (net/link.ts), and this machine's part in each race of the room (sim/friend.ts). Playing alone, none of it is there.
 import { Link, makes } from '../net/link.ts';
+import { spelt, type Look } from '../net/look.ts';
 import { LEAST, LETTERS, LONG, SEATS, START, type Tells, type Who } from '../net/talk.ts';
 import type { Recipe } from '../sim/pieces.ts';
 import { berthOf, Post, type Said } from '../sim/friend.ts';
 import type { Input, Race, Ball } from '../sim/race.ts';
 import { Rivals } from '../sim/rivals.ts';
 import type { Menu } from './menu.ts';
+import { dressed } from './mine.ts';
 import { AGAIN, BACK, BALL, CHAIN, face, FRIENDS, GO, INTO, NEW, OUT, PODIUM, ROAD, TICK, type Choice, type Sheet } from './panel.ts';
 import { LEVEL, settings } from './settings.ts';
-import { SKINS } from './skin.ts';
+import { SKINS, type Skin } from './skin.ts';
 
 const ME_KEY = 'racer.me'; // what the server knows this window by, if it comes back
 export const SHARED = 'racer.shared'; // where the rooms are for the others, if this page comes from the machine they run on
@@ -16,7 +18,7 @@ const KEY = 'racer.key', LONGEST = 64; // the password to make rooms, asked once
 const DOTS = 16; // of it, seen
 const WHICH = 2; // the room's choice of a course, for the host
 const COPIED = 1600; // ms it says so
-const NOBODY: Who = { people: [], set: [], racing: [], host: -1, skins: [], own: 0 };
+const NOBODY: Who = { people: [], set: [], racing: [], host: -1, skins: [], looks: [], own: 0 };
 const [LESS, MORE] = ['M10 3l8 10H2z', 'M10 13L2 3h16z'].map((d) => (i: number, a: string) => `<svg data-act="${a}${i}" viewBox="0 0 20 16"><path d="${d}"/></svg>`);
 const STAR = '<svg class="host" viewBox="0 0 24 24"><path d="M12 2l3 6.6 7 .8-5.2 4.9 1.400 7.200L12 18l-6.2 3.5 1.400-7.200L2 9.400l7-.8z"/></svg>';
 const seatAt = (berth: number) => (berth + SEATS - 1) % SEATS;
@@ -24,8 +26,10 @@ const seatAt = (berth: number) => (berth + SEATS - 1) % SEATS;
 /** What it asks of the game. */
 export interface Stage {
   menu: Menu;
-  /** Down the ramp to that course, from wherever it is; who is which, the player first. */
-  goes(which: number | Recipe, skins: number[]): void;
+  /** Down the ramp to that course, from wherever it is; who is which, the player first, and how the painted ones look. */
+  goes(which: number | Recipe, skins: number[], looks: (Look | null)[]): void;
+  /** A painted ball, small: a picture's address (portrait.ts). */
+  pictures(skin: Skin): string;
   /** To the menu: the room, while in one. */
   toMenu(): void;
   /** What there is to choose at the end is no longer the same. */
@@ -192,9 +196,9 @@ export class Friends {
   private lobby(at?: number): void {
     const { who, seat } = this, mine = who.host === seat, set = who.set.includes(seat), waits = who.people.length - who.set.length, all = who.people.length >= LEAST && !waits, late = who.racing.length > 0;
     const say = Date.now() < this.spent ? noMore() : late ? 'Hay una carrera: entras en la siguiente' : who.people.length < LEAST ? 'Falta alguien más: pásale el código' : !set ? 'Elige tu bola y dale a Listo' : waits ? (waits > 1 ? `Faltan ${waits} por estar listos` : 'Falta 1 por estar listo') : mine ? 'Todos están listos' : 'Listos: falta que empiece quien hizo la sala';
-    const place = (skin: number, i: number) => {
+    const looks = who.looks.map((x) => x && dressed(x)), place = (skin: number, i: number) => {
       const here = who.people.includes(i), ready = who.set.includes(i) && !late, is = !here ? 'Rival' : i === seat ? (ready ? 'Tú, listo' : 'Tú') : who.racing.includes(i) ? 'En carrera' : late ? 'Espera' : ready ? 'Listo' : 'Eligiendo';
-      return `<p class="${here ? '' : 'empty'}${ready ? ' set' : ''}${i === seat ? ' me' : ''}">${face(SKINS[skin])}<span>${is}</span>${i === who.host ? STAR : ''}</p>`;
+      return `<p class="${here ? '' : 'empty'}${ready ? ' set' : ''}${i === seat ? ' me' : ''}">${looks[i] ? face(looks[i], this.game.pictures(looks[i])) : face(SKINS[skin])}<span>${is}</span>${i === who.host ? STAR : ''}</p>`;
     };
     const go: Choice = all && mine ? { text: 'Empezar', icon: GO, does: () => this.link!.say({ kind: 'begin' }) } : { text: set ? 'Todavía no' : 'Listo', icon: set ? BACK : TICK, does: () => this.link!.say({ kind: 'set', on: !set }) };
     const which: Choice = { text: 'Pista', icon: ROAD, value: { all: ['Al azar', 'Tu carrera'], at: () => +(this.who.own > 0) }, does: () => (this.who.own ? this.races(null) : this.makesOwn()) };
@@ -241,7 +245,7 @@ export class Friends {
   /** Into that room. */
   goes(code: string): void {
     if (this.link) return;
-    const { menu } = this.game, wants = new URLSearchParams({ yo: sessionStorage.getItem(ME_KEY)!, bola: String(menu.own) });
+    const { chosen: { skin, look } } = this.game.menu, wants = new URLSearchParams({ yo: sessionStorage.getItem(ME_KEY)!, bola: String(skin), ...(look && { pinta: spelt(look) }) });
     wants.set('codigo', code);
     if (this.screen !== 'key') (this.letters = Array.from({ length: LONG }, (_, i) => this.coded(code)[i] ?? '')), (this.at = LONG - 1), this.entry('Buscando la sala', this.screen === 'enter');
     const link: Link = (this.link = new Link(wants, (x) => this.link === link && this.hears(x), () => this.link === link && this.loses()));
@@ -257,12 +261,12 @@ export class Friends {
       this.tuned = this.link!.tuned();
       this.ticks = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 8)'], { type: 'text/javascript' })));
       this.ticks.onmessage = () => (this.link?.ticks(), this.game.unseen()); // (a hidden window's timers are held back; a thread's are not)
-      menu.room = { opens: (at) => this.lobby(at), taken: () => this.who.people.filter((i) => i !== this.seat).map((i) => this.who.skins[i]), takes: (skin) => this.link?.say({ kind: 'skin', skin }) };
+      menu.room = { opens: (at) => this.lobby(at), taken: () => this.who.people.filter((i) => i !== this.seat && !this.who.looks[i]).map((i) => this.who.skins[i]), takes: () => { const { skin, look } = menu.chosen; this.link?.say({ kind: 'skin', skin, ...(look && { look: spelt(look) }) }); } };
     }
     if (x.kind === 'who') {
       const first = !this.who.people.length;
       this.who = x;
-      if (!this.going && !this.post) menu.wear(x.skins[this.seat]);
+      if (!this.going && !this.post) this.wears();
       this.post?.moves(this.here);
       first ? this.lobby(0) : this.renews();
     }
@@ -275,7 +279,7 @@ export class Friends {
       this.loaded = this.near_ = this.landed_ = false;
       this.screen = 'none';
       this.places = [this.seat, ...this.who.skins.map((_, i) => i).filter((i) => i !== this.seat)];
-      this.game.goes(x.which, this.places.map((i) => this.who.skins[i]));
+      this.game.goes(x.which, this.places.map((i) => this.who.skins[i]), this.places.map((i) => this.who.looks[i]));
     }
     if (x.kind === 'near') this.near_ = true;
     if (x.kind === 'go' && x.round === this.round) this.starts = x.at;
@@ -287,7 +291,11 @@ export class Friends {
       this.game.toMenu();
       return this.first('La sala se cerró: nadie la estaba usando');
     }
-    if (x.kind === 'back' && this.post) this.ends(), this.game.toMenu();
+    if (x.kind === 'back' && this.post) this.ends(), this.wears(), this.game.toMenu();
+  }
+  /** Ours is the one the server says. */
+  private wears(): void {
+    this.game.menu.wear(this.who.looks[this.seat] ? null : this.who.skins[this.seat]);
   }
   /** Cut off: the race goes on, the rest as rivals; with none, out of the room. */
   private loses(): void {
