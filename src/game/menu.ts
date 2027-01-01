@@ -10,7 +10,7 @@ import { grip, gripOn, WRIST } from './grip.ts';
 import { Picks } from './input.ts';
 import type { Tried } from './ground.ts';
 import { BALL, cap, GO, Panel, ROAD, SLIDERS, type Choice, type Sheet } from './panel.ts';
-import { adjust, BLOW, shaken, SHOWN } from './settings.ts';
+import { adjust, BLOW, LEVEL, shaken, SHOWN } from './settings.ts';
 import { floating } from './place.ts';
 import { lamps, SUN } from './scene.ts';
 import { Ramp } from './ramp.ts';
@@ -234,7 +234,7 @@ export class Menu {
   list(at = 0): void {
     const more = this.more ? [this.more()] : [];
     this.root.classList.add('list');
-    this.panel.open({ at, choices: [{ text: 'Jugar', icon: GO, does: () => this.play() }, { text: 'Tu carrera', icon: ROAD, does: () => this.making({ text: 'Jugar', icon: GO, takes: (r) => this.play(r), leaves: () => this.list(1) }) }, { text: 'Elegir bola', icon: BALL, does: () => this.picking() }, ...more, { text: 'Ajustes', icon: SLIDERS, does: () => (this.root.classList.remove('list'), adjust(this.panel, () => this.list(3 + more.length), () => (this.shows = SHOWN))) }] });
+    this.panel.open({ at, choices: [{ text: 'Jugar', icon: GO, ...LEVEL, does: () => this.play() }, { text: 'Tu carrera', icon: ROAD, does: () => this.making({ text: 'Jugar', icon: GO, level: LEVEL, takes: (r) => this.play(r), leaves: () => this.list(1) }) }, { text: 'Elegir bola', icon: BALL, does: () => this.picking() }, ...more, { text: 'Ajustes', icon: SLIDERS, does: () => (this.root.classList.remove('list'), adjust(this.panel, () => this.list(3 + more.length), () => (this.shows = SHOWN))) }] });
   }
   /** What the friends' screens put in its place, without the logo; `again` = the one there is, changed. */
   sheet(x: Sheet, again = false): void {

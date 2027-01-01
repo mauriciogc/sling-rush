@@ -1,9 +1,12 @@
 // What the player sets, kept in this browser, and its sheets of the panel, for the menu and the pause: Ajustes, and in it Controles.
-import { cap, FLY, PAD, SCREEN, SHAKE, type Choice, type Panel, type Sheet } from './panel.ts';
+import type { Level } from '../sim/rivals.ts';
+import { cap, FLY, PAD, PODIUM, SCREEN, SHAKE, type Choice, type Panel, type Sheet } from './panel.ts';
 
 const KEY = 'racer.settings';
-/** Each with what it can be, the first being how it comes. */
+/** Each with what it can be, the first being how it comes (but the rivals: `comes`). */
 const ALL = {
+  /** How good they are (user, 2027-01-01: so nobody gets frustrated). Among friends, those of whoever moves them: the host. */
+  rivals: { text: 'Rivales', icon: PODIUM, can: { easy: 'Fácil', normal: 'Normal', hard: 'Difícil', wild: 'Superdifícil' } satisfies Record<Level, string> },
   /** The camera's, at blows, turbos and falls. */
   shake: { text: 'Sacudidas', icon: SHAKE, can: { full: 'Normales', soft: 'Suaves', none: 'Ninguna' } },
   /** Where up on the stick takes it, flying: down as in a plane, or up. */
@@ -22,8 +25,8 @@ function saved(): Partial<Record<Name, string>> {
   }
 }
 const was = saved();
-/** How each comes: the first; on a phone, the light picture. */
-const comes = (n: Name): string => (n === 'image' && matchMedia('(pointer: coarse)').matches ? 'light' : Object.keys(can(n))[0]);
+/** How each comes: the first; the rivals, hard, as they always were (user); on a phone, the light picture. */
+const comes = (n: Name): string => (n === 'rivals' ? 'hard' : n === 'image' && matchMedia('(pointer: coarse)').matches ? 'light' : Object.keys(can(n))[0]);
 export const settings = Object.fromEntries(NAMES.map((n) => [n, was[n]! in can(n) ? was[n] : comes(n)])) as Values;
 
 /** What a hard blow shakes, and the s it is shown for on choosing how much (a real one is gone too soon to compare). */
@@ -38,6 +41,8 @@ function turn(n: Name, by: number): void {
   Object.assign(settings, { [n]: all[(all.indexOf(settings[n]) + by + all.length) % all.length] });
   localStorage.setItem(KEY, JSON.stringify(settings));
 }
+/** The rivals' level, on whatever starts a race (user: nobody would look for it in Ajustes). */
+export const LEVEL = { value: { all: Object.values(can('rivals')), at: () => Object.keys(can('rivals')).indexOf(settings.rivals) }, sets: (by: number) => turn('rivals', by) };
 const HOW = [['W A S D', 'Palanca', 'Rodar'], ['Espacio', 'A', 'Saltar'], ['E', 'X', 'Manita'], ['Q', 'B', 'Poder'], ['C', 'R3', 'Mirar atrás'], ['T', 'Select', 'Último punto'], ['R', 'Y', 'Reiniciar'], ['Esc', 'Start', 'Pausa']];
 /** What each key does, or each button of the pad: those of whichever was used last. */
 const controls = (back: () => void): Sheet => ({

@@ -61,8 +61,8 @@ html:not([data-by=pad]) kbd.p, html[data-by=pad] kbd.k, html[data-by=touch] :is(
 .slab .time p.new { color: var(--gold); }
 
 /* What a setting is at, between two arrows while chosen; as wide as the longest it can say. */
-.slab .choices:has(.value) button { font-size: calc(3.7 * var(--u)); padding: 0 calc(2.4 * var(--u)) 0 calc(4 * var(--u)); }
-.slab .choices:has(.value) em { margin-right: calc(1.8 * var(--u)); }
+.slab .choices:has(.value:not(.aside)) button { font-size: calc(3.7 * var(--u)); padding: 0 calc(2.4 * var(--u)) 0 calc(4 * var(--u)); }
+.slab .choices:has(.value:not(.aside)) em { margin-right: calc(1.8 * var(--u)); }
 .slab .value { display: flex; align-items: center; color: var(--gold); }
 .slab .value i { display: grid; font-style: inherit; text-align: center; }
 .slab .value i span { grid-area: 1 / 1; visibility: hidden; }
@@ -70,6 +70,10 @@ html:not([data-by=pad]) kbd.p, html[data-by=pad] kbd.k, html[data-by=touch] :is(
 .slab .value svg { width: calc(1.9 * var(--u)); padding: calc(2 * var(--u)) calc(0.7 * var(--u)); fill: currentColor; visibility: hidden; }
 .slab button.on .value { color: inherit; }
 .slab button.on .value svg { visibility: visible; }
+/* (on a button that does something else; no plate under it: user) */
+.slab .value.aside { margin-right: calc(-1.6 * var(--u)); font-size: calc(2.9 * var(--u)); font-weight: 600; }
+.slab .value.aside svg { visibility: visible; width: calc(1.6 * var(--u)); padding: calc(2 * var(--u)) calc(0.5 * var(--u)); }
+.slab .off .value.aside { display: none; }
 .slab .help.full { gap: calc(2.2 * var(--u)); font-size: max(9px, calc(2.1 * var(--u))); }
 
 /* Your ball (mine.ts; user's picture, dev/docs/estilo-la-tuya.png): wider rows, their arrows always seen, and at the foot two plates to press. */
@@ -138,6 +142,8 @@ html:not([data-by=pad]) kbd.p, html[data-by=pad] kbd.k, html[data-by=touch] :is(
 .slab.room:has(.value, .own) .places p { height: calc(4.7 * var(--u)); }
 .slab.room .choices { gap: calc(1.2 * var(--u)); }
 .slab.room .choices button { height: calc(7.4 * var(--u)); font-size: calc(4.2 * var(--u)); }
+.slab.room .choices:has(.value) { gap: calc(1.1 * var(--u)); }
+.slab.room .choices:has(.value) button { height: calc(6.2 * var(--u)); }
 .slab.room .choices em { width: calc(5.2 * var(--u)); height: calc(5.2 * var(--u)); }
 
 /* The menu with five choices: closer together, or the logo would touch the first. */
@@ -225,6 +231,9 @@ html:not([data-by=pad]) kbd.p, html[data-by=pad] kbd.k, html[data-by=touch] :is(
 .slab.full button.go em { width: calc(7 * var(--u)); height: calc(7 * var(--u)); }
 .slab.full button.go:not(.on, .off)::before { box-shadow: inset 0 0 0 calc(0.5 * var(--u)) var(--gold), 0 calc(0.7 * var(--u)) 0 var(--ink); }
 .slab.full button.go small { font-size: calc(2.3 * var(--u)); font-weight: 600; }
+.slab.full button.go:has(.aside) { padding-left: calc(3.5 * var(--u)); font-size: calc(5.4 * var(--u)); }
+.slab.full button.go:has(.aside) em { width: calc(5.6 * var(--u)); height: calc(5.6 * var(--u)); margin-right: calc(1.6 * var(--u)); }
+.slab.full button.go .value.aside { margin-right: calc(-2.8 * var(--u)); }
 .slab.full button.go .bars { width: calc(8 * var(--u)); }
 .slab.full button.way { touch-action: none; }
 /* on a phone: no pictures, and all of it bigger to the finger */

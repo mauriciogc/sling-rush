@@ -8,7 +8,7 @@ import { AGAIN, CROSS, HOLE, NEW, type Panel, TICK, UPFALL, WELL, YARN, type Cho
 import { picture } from './pics.ts';
 
 /** What its big button says and does with it, and where "no" goes back to. */
-export interface Use { text: string; icon: string; takes: (r: Recipe) => void; leaves: () => void }
+export interface Use { text: string; icon: string; level?: Pick<Choice, 'value' | 'sets'>; takes: (r: Recipe) => void; leaves: () => void }
 const KEY = 'racer.yours';
 const BIOMES = Object.keys(BIOME) as Biome[], of = (b: Biome): string[] => BIOME[b].filter((x) => OFFERED.some((m) => m.name === x));
 /** What there is to choose: the sections by biome, and the connectors. */
@@ -131,7 +131,7 @@ export class Yours {
       { text: name + moved(i), small: kind(name, seed), icon: `${mark(i + 1)}${pic(name)}`, kind: `way step${i === held ? ' held' : ''}`, style: line(1 + i + past(i)), does: () => this.lifts(i) },
       ...(joint?.at === i ? [{ text: JOINT[joint.way].text + moved(END.joint), small: joint.way === 'hoyo' ? '' : joint.by, icon: `${mark(JOINT[joint.way].icon)}${pic(shown(joint.way, joint.by))}`, kind: `way teal${this.carries ? ' held' : ''}`, style: line(2 + i), does: () => this.carry() }] : []),
     ]), end('Final', recipe.end, n + 1 + +!!joint + +!full)];
-    const play: Choice = { text: this.use.text, icon: this.use.icon, kind: 'go', off: n ? undefined : 'Elige al menos una sección', style: spot(road.x - 1.5, 86, road.w + 1.5, 10.4), does: () => this.out(() => this.use.takes(this.recipe)) };
+    const play: Choice = { text: this.use.text, icon: this.use.icon, ...this.use.level, kind: 'go', off: n ? undefined : 'Elige al menos una sección', style: spot(road.x - 1.5, 86, road.w + 1.5, 10.4), does: () => this.out(() => this.use.takes(this.recipe)) };
     const choices = [...tabs, ...cards, clear, ...rows, play], row = (i: number) => tabs.length + cards.length + 2 + i + past(i);
     this.show({
       title: 'CREA TU PISTA', choices, hears: (a) => this.hears(a), back: () => this.out(this.use.leaves),

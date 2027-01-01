@@ -6,7 +6,8 @@ import { berthOf, Post, type Said } from '../sim/friend.ts';
 import type { Input, Race, Ball } from '../sim/race.ts';
 import { Rivals } from '../sim/rivals.ts';
 import type { Menu } from './menu.ts';
-import { AGAIN, BACK, BALL, CHAIN, face, FRIENDS, GO, INTO, NEW, OUT, ROAD, TICK, type Choice, type Sheet } from './panel.ts';
+import { AGAIN, BACK, BALL, CHAIN, face, FRIENDS, GO, INTO, NEW, OUT, PODIUM, ROAD, TICK, type Choice, type Sheet } from './panel.ts';
+import { LEVEL, settings } from './settings.ts';
 import { SKINS } from './skin.ts';
 
 const ME_KEY = 'racer.me'; // what the server knows this window by, if it comes back
@@ -68,7 +69,7 @@ export class Friends {
   private places: number[] = []; // whose seat each of our balls is
   private race: Race | null = null;
   private post: Post | null = null;
-  private minds = new Rivals(Math.random);
+  private minds = new Rivals(Math.random, () => settings.rivals);
 
   constructor(game: Stage) {
     this.game = game;
@@ -197,9 +198,10 @@ export class Friends {
     };
     const go: Choice = all && mine ? { text: 'Empezar', icon: GO, does: () => this.link!.say({ kind: 'begin' }) } : { text: set ? 'Todavía no' : 'Listo', icon: set ? BACK : TICK, does: () => this.link!.say({ kind: 'set', on: !set }) };
     const which: Choice = { text: 'Pista', icon: ROAD, value: { all: ['Al azar', 'Tu carrera'], at: () => +(this.who.own > 0) }, does: () => (this.who.own ? this.races(null) : this.makesOwn()) };
+    const level: Choice = { text: 'Rivales', icon: PODIUM, value: LEVEL.value, does: (by = 1) => LEVEL.sets(by) };
     const sheet: Sheet = {
       title: `SALA ${this.code}`, kind: 'friends room', at: at ?? 0, more: `<div class="places">${who.skins.map(place).join('')}</div>${line(say)}${who.own && !mine && !late ? `<p class="say own">Pista hecha por quien manda: ${who.own} ${who.own > 1 ? 'secciones' : 'sección'}</p>` : ''}`,
-      choices: [...(late ? [] : [go]), { text: 'Elegir bola', icon: BALL, does: () => this.game.menu.picking() }, ...(mine && !late ? [which] : []),
+      choices: [...(late ? [] : [go]), { text: 'Elegir bola', icon: BALL, does: () => this.game.menu.picking() }, ...(mine && !late ? [which, level] : []),
         { text: performance.now() < this.copied ? 'Enlace copiado' : performance.now() < this.failed ? 'No se pudo copiar' : 'Copiar enlace', icon: CHAIN, does: () => void this.copies() }, { text: 'Salir', icon: OUT, does: () => this.leaves() }],
     };
     const now = JSON.stringify(sheet);
@@ -350,7 +352,7 @@ export class Friends {
   takes(race: Race): void {
     if (!this.going) return;
     this.race = race;
-    this.minds = new Rivals(Math.random);
+    this.minds = new Rivals(Math.random, () => settings.rivals);
     race.balls.forEach((b, i) => (b.berth = berthOf(this.places[i])));
     this.post = new Post(race);
     this.post.moves(this.here);

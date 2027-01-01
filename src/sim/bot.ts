@@ -83,7 +83,7 @@ export class Bot {
   private down = 0;
   private under = { ball: null as Bouncer | null, hop: -1, lat: 0, goes: false }; // the shadow it is heading into, and whether it gets out of it
   private look = 0;
-  private skill: number;
+  skill: number;
   private rnd: () => number;
   constructor(skill: number, rnd: () => number) {
     this.skill = skill;

@@ -12,13 +12,23 @@ export const RIVALS = [
   { name: 'Bodoque', skill: 0.9, pace: 0.99 },
   { name: 'Pelusa', skill: 0.88, pace: 0.99 },
 ];
-const BEND = 0.12; // at most, reached 150 m apart
+/** How good they are: × their skill; what their pace gains; and what it bends at most, reached 150 m apart: waiting for whoever is behind, catching up with whoever is ahead. */
+export const LEVELS = {
+  easy: { skill: 0.45, pace: -0.13, waits: 0.18, chases: 0.03 },
+  normal: { skill: 0.78, pace: -0.06, waits: 0.15, chases: 0.08 },
+  hard: { skill: 1, pace: 0, waits: 0.12, chases: 0.12 },
+  wild: { skill: 1.04, pace: 0.05, waits: 0.04, chases: 0.15 },
+};
+export type Level = keyof typeof LEVELS;
 
 export class Rivals {
   private bots: Bot[] = [];
   private rnd: () => number;
-  constructor(rnd: () => number) {
+  private level: () => Level;
+  /** `level` is asked at every step: changed in the pause, it is so from there on. */
+  constructor(rnd: () => number, level: () => Level = () => 'hard') {
     this.rnd = rnd;
+    this.level = level;
     RIVALS.forEach((_, i) => this.bot(1 + i));
   }
   /** Whoever takes that place (`Ball.berth`). The player's own, the first, only among friends. */
@@ -28,12 +38,15 @@ export class Rivals {
   }
   /** Everyone's inputs: the player's first. `people` = whom they keep close to: among friends, a few rivals each. */
   inputs(race: Race, player: Input, people = [race.balls[0]]): Input[] {
+    const level = LEVELS[this.level()];
     return race.balls.map((b, i) => {
       if (!i) return player;
       if (b.led) return NO_INPUT; // (moved elsewhere)
       const { s } = people[b.berth % people.length];
-      b.pace = RIVALS[(b.berth || RIVALS.length) - 1].pace + Math.max(-BEND, Math.min(BEND, ((s - b.s) / 150) * BEND));
-      return this.bot(b.berth).think(race, b);
+      const { skill, pace } = RIVALS[(b.berth || RIVALS.length) - 1], apart = Math.max(-1, Math.min(1, (s - b.s) / 150)), bot = this.bot(b.berth);
+      b.pace = pace + level.pace + apart * (apart < 0 ? level.waits : level.chases);
+      bot.skill = skill * level.skill;
+      return bot.think(race, b);
     });
   }
 }

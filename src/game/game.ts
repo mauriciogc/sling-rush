@@ -17,10 +17,10 @@ import { Friends } from './friends.ts';
 import { Foams } from './foam.ts';
 import { Fluff, type Act } from './fluff.ts';
 import { Hud } from './hud.ts';
-import { AGAIN, GO, OUT, SLIDERS, type Choice } from './panel.ts';
+import { AGAIN, GO, OUT, PODIUM, SLIDERS, type Choice } from './panel.ts';
 import { Controls, Picks } from './input.ts';
 import { Touch } from './touch.ts';
-import { adjust, BLOW, points, settings, shaken, SHOWN } from './settings.ts';
+import { adjust, BLOW, LEVEL, points, settings, shaken, SHOWN } from './settings.ts';
 import { Loader, placeOf, type Place } from './loader.ts';
 import { Menu } from './menu.ts';
 import { Scenery } from './scene.ts';
@@ -247,7 +247,7 @@ export class Game {
   /** The rivals' luck, another every race; with the same number they would do the same. */
   private luck(): void {
     this.seed = Math.floor(Math.random() * 2 ** 32);
-    this.minds = new Rivals(seeded(this.seed));
+    this.minds = new Rivals(seeded(this.seed), () => settings.rivals);
   }
   restart(): void {
     this.luck();
@@ -512,6 +512,7 @@ export class Game {
     this.hud.result(place, time, this.was, falls, [
       ...(this.menu ? [{ text: 'Otra pista', icon: GO, does: () => this.toMenu(true) }] : []),
       { text: 'Repetir esta', icon: AGAIN, keys: 'R', pad: 'Y', does: () => this.again() },
+      { text: 'Rivales', icon: PODIUM, ...LEVEL, does: () => this.hud.panel.act('right') },
       ...(this.menu ? [{ text: 'Ir al menú', icon: OUT, keys: 'M', pad: 'B', does: () => this.toMenu() }] : []),
     ]);
   }

@@ -19,6 +19,7 @@ export const PAD = '<svg viewBox="0 0 64 64"><path fill-rule="evenodd" d="M19 15
 export const SLIDERS = '<svg viewBox="0 0 64 64"><path d="M8 17h48M8 32h48M8 47h48" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><circle cx="42" cy="17" r="8"/><circle cx="20" cy="32" r="8"/><circle cx="46" cy="47" r="8"/></svg>';
 export const SHAKE = '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="14"/><path d="M12 17l-6 7.5 6 7.5-6 7.5 6 7.5M52 17l6 7.5-6 7.5 6 7.5-6 7.5" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 export const FLY = '<svg viewBox="0 0 64 64"><path d="M57 6q4-1 3 3L46 54q-1.5 4-5 1.5L29 45l-7.5 9q-2.5 2.5-3-1L17 37 5 31q-4-2.5 0-4zM49 15L22 36l3 9 4-6z" fill-rule="evenodd"/></svg>';
+export const PODIUM = '<svg viewBox="0 0 64 64"><path d="M23 29q0-3 3-3h12q3 0 3 3v8h14q3 0 3 3v14q0 3-3 3H9q-3 0-3-3V34q0-3 3-3h14z"/><circle cx="32" cy="14" r="8"/></svg>';
 export const SCREEN = '<svg viewBox="0 0 64 64"><path fill-rule="evenodd" d="M10 9h44q5 0 5 5v29q0 5-5 5H10q-5 0-5-5V14q0-5 5-5zM12 16v25h40V16z"/><path d="M15 38l11-14 8 9 5-5 10 10zM20 52h24q3 0 3 3t-3 3H20q-3 0-3-3t3-3z"/><circle cx="43" cy="22" r="3"/></svg>';
 /** With friends: two balls side by side; a cross to make one more; a door to go in by; a chain; and a tick. */
 export const FRIENDS = '<svg viewBox="0 0 64 64"><path fill-rule="evenodd" d="M23 20a20 20 0 1 0 0 40a20 20 0 1 0 0-40zM16.5 30a3.2 5.5 0 1 1 0 11a3.2 5.5 0 1 1 0-11zM29.5 30a3.2 5.5 0 1 1 0 11a3.2 5.5 0 1 1 0-11zM14.5 45q8.5 3 17 0q-1 9-8.5 9t-8.5-9z"/><path fill-rule="evenodd" d="M26 15A18 18 0 1 1 48 40Q48 21 26 15zM39.5 12a2.8 5 0 1 1 0 10a2.8 5 0 1 1 0-10zM51 12a2.8 5 0 1 1 0 10a2.8 5 0 1 1 0-10z"/></svg>';
@@ -54,6 +55,8 @@ export interface Choice {
   pad?: string;
   /** What it is at, of several: left and right go through them (`by`), and so does choosing it. */
   value?: { all: string[]; at: () => number };
+  /** With it, left and right (or a tap on the value) change that, and choosing it does what it `does`. */
+  sets?: (by: number) => void;
   /** Why it can't be chosen now, if it can't. */
   off?: string;
   does: (by?: number) => void;
@@ -109,22 +112,28 @@ export class Panel {
     this.wait = wait;
     this.el.className = `slab ${kind}${this.on ? ' on' : ''}`;
     // (as big as fits)
-    const size = title ? Math.min(19, 104 / title.length) : 0;
+    const turns = !grid && choices.some((c) => c.value), size = title ? Math.min(19, 104 / title.length) : 0;
     this.el.innerHTML = `<div class="back"><i></i><i></i><i></i><i></i></div>${title ? MARKS : ''}
       <div class="all">${title ? `<h1 style="--size: ${size}" data-text="${title}"><u></u><u></u><u></u><span>${title}</span></h1>` : '<div class="logo"></div>'}${more}<div class="choices"></div>${foot ? `<p class="say foot">${foot}</p>` : ''}</div>
-      <div class="help${choices.some((c) => c.value) ? ' full' : ''}">${keep ? `<span class="back-to">${cap('Esc', 'B')} Volver</span><span class="keep">${cap('Enter', 'A')} ${keep.text}</span></div>` : `${choices.length ? `<span>${grid ? cap('up down left right', 'up down left right') : cap('up down', 'up down')} Elegir</span>` : ''}${choices.some((c) => c.value) ? `<span>${cap('left right', 'left right')} Cambiar</span>` : ''}${back ? `<span class="back-to">${cap('Esc', 'B')} Volver</span>` : `<span>${cap('Enter', 'A')} Aceptar</span>`}</div>`}`;
+      <div class="help${turns ? ' full' : ''}">${keep ? `<span class="back-to">${cap('Esc', 'B')} Volver</span><span class="keep">${cap('Enter', 'A')} ${keep.text}</span></div>` : `${choices.length ? `<span>${grid ? cap('up down left right', 'up down left right') : cap('up down', 'up down')} Elegir</span>` : ''}${turns ? `<span>${cap('left right', 'left right')} Cambiar</span>` : ''}${back ? `<span class="back-to">${cap('Esc', 'B')} Volver</span>` : `<span>${cap('Enter', 'A')} Aceptar</span>`}</div>`}`;
     this.el.querySelector<HTMLElement>('.back-to')?.addEventListener('click', () => this.act('no'));
     this.el.querySelector<HTMLElement>('.keep')?.addEventListener('click', () => this.act('yes'));
-    this.buttons = choices.map(({ text, icon, keys = '', pad = '', value, off, small = off, kind: own = '', style = '' }, i) => {
+    this.buttons = choices.map(({ text, icon, keys = '', pad = '', value, sets, off, small = off, kind: own = '', style = '' }, i) => {
       const b = document.createElement('button');
       b.tabIndex = -1;
       b.className = own;
       b.style.cssText = style;
       b.classList.toggle('off', !!off);
-      b.innerHTML = `<em>${icon}</em><b>${text}${small ? `<small>${small}</small>` : ''}</b>${value ? `<span class="value">${LESS}<i>${value.all.map((x, j) => `<span${j === value.at() ? ' class="on"' : ''}>${x}</span>`).join('')}</i>${MORE}</span>` : cap(keys, pad) + BARS}`;
+      b.innerHTML = `<em>${icon}</em><b>${text}${small ? `<small>${small}</small>` : ''}</b>${value ? `<span class="value${sets ? ' aside' : ''}">${LESS}<i>${value.all.map((x, j) => `<span${j === value.at() ? ' class="on"' : ''}>${x}</span>`).join('')}</i>${MORE}</span>` : cap(keys, pad) + BARS}`;
       b.onpointerdown = (e) => e.preventDefault(); // (nor does it keep the keys once it is gone)
       b.onpointermove = () => this.sel !== i && this.to(i);
-      b.onclick = (e) => (e.stopPropagation(), this.to(i), this.act((e.target as Element).closest('.less') ? 'left' : value && keep ? 'right' : 'yes'));
+      b.onclick = (e) => {
+        e.stopPropagation();
+        this.to(i);
+        // (its left part is the arrow back: the arrow alone is too small for a finger)
+        const on = e.target as Element, box = on.closest('.aside')?.getBoundingClientRect(), less = box ? e.clientX < box.left + box.width * 0.4 : on.closest('.less');
+        this.act(less ? 'left' : box || (value && keep) ? 'right' : 'yes');
+      };
       return b;
     });
     this.buttons.forEach((b, i) => this.el.querySelector(choices[i].into ?? '.choices')!.append(b));
@@ -155,10 +164,11 @@ export class Panel {
     if (this.back && (a === 'no' || (a === 'yes' && !n))) return this.back(), true;
     if (!n) return true;
     if (this.keep && a === 'yes') return this.keep.does(), true;
-    if (this.grid && /^(up|down|left|right)$/.test(a)) this.to(this.beside(a)), this.buttons[this.sel].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const { value, sets, off } = this.choices[this.sel], turns = (a === 'left' || a === 'right') && !!value && !off;
+    if (this.grid && !turns && /^(up|down|left|right)$/.test(a)) this.to(this.beside(a)), this.buttons[this.sel].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     else if (a === 'up' || a === 'down') this.to((this.sel + (a === 'up' ? n - 1 : 1)) % n);
-    if ((a === 'left' || a === 'right') && this.choices[this.sel].value && !this.choices[this.sel].off) this.turn(a === 'left' ? -1 : 1);
-    if (a === 'yes' && performance.now() - this.since > this.wait) this.choices[this.sel].value ? this.turn(1) : this.choices[this.sel].off || this.choices[this.sel].does();
+    if (turns) this.turn(a === 'left' ? -1 : 1);
+    if (a === 'yes' && performance.now() - this.since > this.wait) value && !sets ? this.turn(1) : off || this.choices[this.sel].does();
     return false;
   }
   /** From the one it is on, the nearest that way: straight ahead, if there is any, or aside; up or down, past the last, round to the other end. */
@@ -185,8 +195,8 @@ export class Panel {
     if (i >= 0) this.to(i), this.act('yes');
   }
   private turn(by: number): void {
-    const { value, does } = this.choices[this.sel], all = [...this.buttons[this.sel].querySelectorAll('.value i span')];
-    does(by);
+    const { value, does, sets = does } = this.choices[this.sel], all = [...this.buttons[this.sel].querySelectorAll('.value i span')];
+    sets(by);
     all.forEach((x, i) => x.classList.toggle('on', i === value!.at()));
     all[value!.at()].animate([{ transform: `translateX(${by * 35}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 140, easing: 'cubic-bezier(.3,1.5,.5,1)' });
   }
