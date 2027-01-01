@@ -201,7 +201,7 @@ export class Game {
   /** With a menu, open now. `pick` = the course each time you play: itself, or its seed. */
   withMenu(root: HTMLElement, worker: Worker, pick: () => Course | number): void {
     this.loader = new Loader(worker, this.tuning, 1 + RIVALS.length, this.renderer, this.camera);
-    this.menu = new Menu(root, this.fluffs, (seed) => this.loader!.ask(seed ?? pick()));
+    this.menu = new Menu(root, this.fluffs, (which) => this.loader!.ask(which ?? pick()), (recipe) => this.loader!.tried(recipe));
     this.menu.open();
     this.warm(this.menu.scene);
   }
@@ -210,7 +210,7 @@ export class Game {
     const menu = this.menu!, toMenu = () => this.toMenu();
     return (this.friends = new Friends({
       menu, toMenu, unseen: () => this.unseen(),
-      goes: (seed, skins) => { if (!menu.on) toMenu(); menu.dress(skins), menu.play(seed); },
+      goes: (which, skins) => { if (!menu.on) toMenu(); menu.dress(skins), menu.play(which); },
       renews: () => { if (this.over && !this.result && this.hud.panel.on) this.ended(true); },
       note: (x) => this.hud.note(x),
       sure: (what, yes, back) => this.hud.sure(what, yes, back),

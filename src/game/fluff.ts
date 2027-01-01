@@ -16,6 +16,8 @@ const UP = new THREE.Vector3(0, 1, 0), OUT = new THREE.Vector3(1, 0, 0);
 const HAND = 0.24, FAR_HAND = 0.44, ARM = { rest: 0.15, stretched: 0.075, by: 14 /* m */, bare: 1.8 /* × */ };
 const WOBBLE = { most: 0.045, turn: 8 }; // how far from round it is as it rolls, and how fast that goes round at most, rad/s: faster would shudder
 /** Giant it is all jelly, and its hands stay little: × the wobble, × how long it goes on shaking, and × the size its hands would have; always out, flapping to keep its balance. */
+/** How fast its pattern goes round, rad/s, by how fast it truly rolls: the same while slow; from there on, so much of it, or it would flicker. Rad a frame at most; and from what to what it is drawn out into streaks, and how far each way, rad. */
+const ROLLS = { from: 4, share: 0.235, most: 0.6, streaks: [14, 35], long: 0.17 };
 const GIANT = { wobble: 2.2, soft: 0.5, hand: 0.55 };
 const HEAVY = 0.17; // how flat a clock on its head keeps it
 const TUGS = 0.4; // s between one try to get off the floor and the next, with gum on
@@ -234,8 +236,8 @@ export class Fluff {
     this.feet.forEach((f, i) => this.kicked[i] && each(f.getWorldPosition(this.spot), this.strong));
   }
 
-  /** The arm reaching for (or coming back from) `to`, with the hand nearest to it, or with `hand` (0 = the one at −x), `bare` = only the arm, thicker: someone else draws its hand; call after update(). */
-  arm(dt: number, to: THREE.Vector3 | null, hand?: number, bare = false): void {
+  /** The arm reaching for (or coming back from) `to`, with the hand nearest to it, or with `hand` (0 = the one at −x), `bare` = only the arm, thicker (so many times): someone else draws its hand; call after update(). */
+  arm(dt: number, to: THREE.Vector3 | null, hand?: number, bare = false, thicker = bare ? ARM.bare : 1): void {
     if (to) {
       if (hand !== undefined) this.grabHand = hand;
       else if (this.reach < 0.05) this.grabHand = this.root.worldToLocal(this.dir.copy(to)).x < 0 ? 0 : 1;
@@ -252,7 +254,7 @@ export class Fluff {
     this.paw.visible = !bare;
     this.paw.position.lerpVectors(this.from, this.hold, this.reach);
     this.dir.subVectors(this.paw.position, this.from);
-    const l = Math.max(0.01, this.dir.length()), k = Math.min(1, l / ARM.by), big = Math.sqrt(this.size), thick = 2 * RADIUS * (bare ? ARM.bare : 1) * big * THREE.MathUtils.lerp(ARM.rest, ARM.stretched, k);
+    const l = Math.max(0.01, this.dir.length()), k = Math.min(1, l / ARM.by), big = Math.sqrt(this.size), thick = 2 * RADIUS * thicker * big * THREE.MathUtils.lerp(ARM.rest, ARM.stretched, k);
     this.dir.divideScalar(l);
     this.rope.position.copy(this.from);
     this.rope.quaternion.setFromUnitVectors(UP, this.dir);
@@ -380,6 +382,14 @@ export class Fluff {
     if (!held && !s.by) this.paint.pull.value.addScaledVector(dir.set(shiver, Math.sin(s.time * RUSH.quick * 0.73), 0), RUSH.shakes * drawn);
     // soft all through: rolling, it is never quite round
     this.turned += WOBBLE.turn * Math.tanh(s.roll / s.size / WOBBLE.turn) * dt;
+    // (its pattern goes round with it, never so fast that it would flicker or seem to go back; still, it comes to rest the right way up)
+    const r = this.paint.rolled.value, rolls = s.roll > 1, { from, share, most, streaks } = ROLLS;
+    // (by its speed: the physics stops counting at 94 rad/s, 56 m/s)
+    const truly = Math.max(s.roll, s.act === 'roll' || s.act === 'jet' ? s.speed / RADIUS : 0) / s.size, goes = rolls ? Math.min(truly, from + share * truly) : 0;
+    r.z = ROLLS.long * Math.max(0, Math.min(1, (goes - streaks[0]) / (streaks[1] - streaks[0])));
+    r.y += (+rolls - r.y) * (1 - Math.exp(-5 * dt));
+    if (rolls) r.x = (r.x + Math.min(most, goes * dt)) % (Math.PI * 2);
+    else r.x += (Math.round(r.x / Math.PI / 2) * Math.PI * 2 - r.x) * (1 - Math.exp(-7 * dt));
     this.paint.wobble.value.set(0, Math.cos(this.turned), Math.sin(this.turned), WOBBLE.most * (1 + (GIANT.wobble - 1) * huge) * Math.min(1, s.roll / 20) * (s.grounded ? 1 : 0.4));
 
     this.blink -= dt;

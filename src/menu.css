@@ -37,3 +37,11 @@
 #menu .mist i:nth-child(7) { left: 72%; width: 2vh; animation-delay: -0.04s; }
 #menu .mist i:nth-child(8) { left: 83%; width: 1.2vh; animation-delay: -0.25s; }
 #menu .mist i:nth-child(9) { left: 93%; width: 1vh; animation-delay: -0.12s; }
+/* Painting yours: two arrows and a button under the ball, put there by menu.ts; dragged anywhere, it turns too. */
+#menu.paint { pointer-events: auto; touch-action: none; cursor: grab; }
+#menu.paint:active { cursor: grabbing; }
+#menu .round { position: absolute; left: 0; top: 0; display: none; }
+#menu.paint .round { display: block; }
+#menu .round svg { position: absolute; left: calc(-22 * var(--u)); top: 0; width: calc(44 * var(--u)); fill: #fffaf0; pointer-events: none; }
+#menu .round button { all: unset; position: absolute; left: 0; top: calc(8.6 * var(--u)); transform: translateX(-50%); padding: calc(0.9 * var(--u)) calc(4 * var(--u)); border-radius: calc(4 * var(--u)); background: var(--navy); color: #fffaf0; font-size: calc(4 * var(--u)); font-weight: 600; line-height: 1.2; white-space: nowrap; cursor: pointer; }
+#menu .round kbd { margin-right: 0.5em; font-size: 0.7em; }

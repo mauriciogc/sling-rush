@@ -75,8 +75,8 @@ const offline: Plugin = {
     handler(_, bundle) {
       const page = bundle['index.html'];
       if (page?.type !== 'asset') return this.error('no index.html to keep');
-      const files = Object.keys(bundle).filter((name) => name !== 'index.html'), code = readFileSync(resolve(dir, 'src/sw.js'), 'utf8');
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: code.replace(`'/*page*/'`, () => JSON.stringify(String(page.source))).replace(`['/*files*/']`, () => JSON.stringify(files)) });
+      const files = Object.keys(bundle).filter((name) => name !== 'index.html'), seen = files.filter((name) => name.endsWith('.webp')), code = readFileSync(resolve(dir, 'src/sw.js'), 'utf8');
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: code.replace(`'/*page*/'`, () => JSON.stringify(String(page.source))).replace(`['/*files*/']`, () => JSON.stringify(files.filter((name) => !seen.includes(name)))).replace(`['/*seen*/']`, () => JSON.stringify(seen)) });
       this.emitFile({ type: 'asset', fileName: 'version.txt', source: version }); // (for the rooms' server)
     },
   },

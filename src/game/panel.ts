@@ -25,6 +25,13 @@ export const FRIENDS = '<svg viewBox="0 0 64 64"><path fill-rule="evenodd" d="M2
 export const NEW = '<svg viewBox="0 0 64 64"><path d="M32 12v40M12 32h40" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round"/></svg>';
 export const INTO = '<svg viewBox="0 0 64 64"><path d="M32 10h19q4 0 4 4v36q0 4-4 4H32" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 27h14V18q0-5 4-2l16 13q3 3 0 6L23 48q-4 3-4-2v-9H5z"/></svg>';
 export const CHAIN = '<svg viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" transform="rotate(-45 32 32)"><path d="M27 42H16a10 10 0 0 1 0-20h11M37 22h11a10 10 0 0 1 0 20H37M23 32h18"/></g></svg>';
+/** A race of your own: the road, its end flagged; a cross, to take one out; and the connectors: a well, a black hole, the water going up and the ball of yarn. */
+export const ROAD = '<svg viewBox="0 0 64 64"><path d="M14 56c0-13 34-9 34-22S20 25 22 12" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round"/><path d="M36 4h20q3 0 1.500 2.500L53 12l4.500 5.500Q59 20 56 20H41v8h-5z"/></svg>';
+export const CROSS = '<svg viewBox="0 0 64 64"><path d="M16 16l32 32M48 16L16 48" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round"/></svg>';
+export const WELL = '<svg viewBox="0 0 64 64"><path d="M8 8h10v7h8V8h12v7h8V8h10v18H8zM12 30h40v26q0 2-2 2H14q-2 0-2-2zM28 34v8h-7l11 12 11-12h-7v-8z" fill-rule="evenodd"/></svg>';
+export const HOLE = '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="11"/><path d="M32 9a23 23 0 0 1 23 23M32 55A23 23 0 0 1 9 32M50 50q7-6 9-14M14 14q-7 6-9 14" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/></svg>';
+export const UPFALL = '<svg viewBox="0 0 64 64"><path d="M32 5l16 17H38v22H26V22H16z"/><path d="M6 54q6.500-8 13 0t13 0 13 0 13 0M10 42V31M54 42V31" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+export const YARN = '<svg viewBox="0 0 64 64"><path fill-rule="evenodd" d="M29 6a23 23 0 1 0 0 46a23 23 0 1 0 0-46zM12 24q16-12 33-2l-2.500 4q-14-8-28 2zM11 34q17-13 36-3l-2.500 4.500q-16-8-30 3zM17 43q13-10 27-5l-3 4.500q-10-3-20 4z"/><path d="M34 53q12 8 24 2" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/></svg>';
 export const TICK = '<svg viewBox="0 0 64 64"><path d="M11 34l14 14 28-32" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 /** Over a title: the chequered flag, faint, and three bars that hang from the top beside the edge, as slanted as it is. */
 const MARKS = `<svg class="marks" viewBox="0 0 92 12"><path fill="#fffaf0" opacity=".06" d="${Array.from({ length: 9 }, (_, i) => `M${i * 3.6} ${i % 2 ? 5.6 : 2}h3.6v3.6h-3.6z`).join('')}"/><path fill="#ffc21f" d="M75.8 0h3.6l-1.65 5.5h-3.6zM80.8 0h1.9l-1.65 5.5h-1.9z"/><path fill="#fffaf0" d="M84.1 0h.8l-1.65 5.5h-.8z"/></svg>`;
@@ -34,6 +41,14 @@ export interface Choice {
   text: string;
   /** Its drawing, an svg. */
   icon: string;
+  /** Said under it, smaller. */
+  small?: string;
+  /** A look of its own, by class. */
+  kind?: string;
+  /** And where it goes, in a sheet that places its own. */
+  style?: string;
+  /** The part of `more` it goes in, by selector, if not with the rest. */
+  into?: string;
   /** Its own key, and its button on the pad. */
   keys?: string;
   pad?: string;
@@ -53,8 +68,12 @@ export interface Sheet {
   at?: number;
   /** Where "no" goes back to; with nothing to choose, "yes" too. */
   back?: () => void;
+  /** What "yes" does, whichever choice it is on; and what it is called. */
+  keep?: { text: string; does: () => void };
   /** A look of its own, by class. */
   kind?: string;
+  /** They are in rows, side by side: left and right go along them. */
+  grid?: boolean;
   /** Asked first, whatever is pressed: true = it was for it. */
   hears?: (a: string) => boolean;
 }
@@ -66,8 +85,10 @@ export class Panel {
   private since = 0;
   private wait = 0;
   private choices: Choice[] = [];
+  private grid = false;
   private back?: () => void;
   private hears?: (a: string) => boolean;
+  private keep?: Sheet['keep'];
   private el = document.createElement('div');
   private buttons: HTMLButtonElement[] = [];
 
@@ -78,10 +99,12 @@ export class Panel {
   }
 
   /** `wait` = ms it takes no answer for: whoever gets to the finish is still pressing keys. */
-  open({ title, more = '', choices, at = 0, back, kind = '', foot = '', hears }: Sheet, wait = 0): void {
+  open({ title, more = '', choices, at = 0, back, kind = '', foot = '', hears, keep, grid = false }: Sheet, wait = 0): void {
     this.choices = choices;
     this.back = back;
     this.hears = hears;
+    this.keep = keep;
+    this.grid = grid;
     this.since = performance.now();
     this.wait = wait;
     this.el.className = `slab ${kind}${this.on ? ' on' : ''}`;
@@ -89,19 +112,22 @@ export class Panel {
     const size = title ? Math.min(19, 104 / title.length) : 0;
     this.el.innerHTML = `<div class="back"><i></i><i></i><i></i><i></i></div>${title ? MARKS : ''}
       <div class="all">${title ? `<h1 style="--size: ${size}" data-text="${title}"><u></u><u></u><u></u><span>${title}</span></h1>` : '<div class="logo"></div>'}${more}<div class="choices"></div>${foot ? `<p class="say foot">${foot}</p>` : ''}</div>
-      <div class="help${choices.some((c) => c.value) ? ' full' : ''}">${choices.length ? `<span>${cap('up down', 'up down')} Elegir</span>` : ''}${choices.some((c) => c.value) ? `<span>${cap('left right', 'left right')} Cambiar</span>` : ''}${back ? `<span class="back-to">${cap('Esc', 'B')} Volver</span>` : `<span>${cap('Enter', 'A')} Aceptar</span>`}</div>`;
+      <div class="help${choices.some((c) => c.value) ? ' full' : ''}">${keep ? `<span class="back-to">${cap('Esc', 'B')} Volver</span><span class="keep">${cap('Enter', 'A')} ${keep.text}</span></div>` : `${choices.length ? `<span>${grid ? cap('up down left right', 'up down left right') : cap('up down', 'up down')} Elegir</span>` : ''}${choices.some((c) => c.value) ? `<span>${cap('left right', 'left right')} Cambiar</span>` : ''}${back ? `<span class="back-to">${cap('Esc', 'B')} Volver</span>` : `<span>${cap('Enter', 'A')} Aceptar</span>`}</div>`}`;
     this.el.querySelector<HTMLElement>('.back-to')?.addEventListener('click', () => this.act('no'));
-    this.buttons = choices.map(({ text, icon, keys = '', pad = '', value, off }, i) => {
+    this.el.querySelector<HTMLElement>('.keep')?.addEventListener('click', () => this.act('yes'));
+    this.buttons = choices.map(({ text, icon, keys = '', pad = '', value, off, small = off, kind: own = '', style = '' }, i) => {
       const b = document.createElement('button');
       b.tabIndex = -1;
+      b.className = own;
+      b.style.cssText = style;
       b.classList.toggle('off', !!off);
-      b.innerHTML = `<em>${icon}</em><b>${text}${off ? `<small>${off}</small>` : ''}</b>${value ? `<span class="value">${LESS}<i>${value.all.map((x, j) => `<span${j === value.at() ? ' class="on"' : ''}>${x}</span>`).join('')}</i>${MORE}</span>` : cap(keys, pad) + BARS}`;
+      b.innerHTML = `<em>${icon}</em><b>${text}${small ? `<small>${small}</small>` : ''}</b>${value ? `<span class="value">${LESS}<i>${value.all.map((x, j) => `<span${j === value.at() ? ' class="on"' : ''}>${x}</span>`).join('')}</i>${MORE}</span>` : cap(keys, pad) + BARS}`;
       b.onpointerdown = (e) => e.preventDefault(); // (nor does it keep the keys once it is gone)
       b.onpointermove = () => this.sel !== i && this.to(i);
-      b.onclick = (e) => (e.stopPropagation(), this.to(i), this.act((e.target as Element).closest('.less') ? 'left' : 'yes'));
+      b.onclick = (e) => (e.stopPropagation(), this.to(i), this.act((e.target as Element).closest('.less') ? 'left' : value && keep ? 'right' : 'yes'));
       return b;
     });
-    this.el.querySelector('.choices')!.append(...this.buttons);
+    this.buttons.forEach((b, i) => this.el.querySelector(choices[i].into ?? '.choices')!.append(b));
     this.on = true;
     this.to(at);
     this.el.classList.add('on');
@@ -112,6 +138,10 @@ export class Panel {
     this.open({ ...sheet, at: Math.min(this.sel, Math.max(0, sheet.choices.length - 1)) }, wait);
     this.since = since;
     this.el.classList.add('still');
+  }
+  /** Some text of `more`, changed: nothing else is touched, or a finger half way through a tap would lose it. */
+  says(where: string, text: string): void {
+    this.el.querySelector(where)!.textContent = text;
   }
   close(): void {
     this.on = false;
@@ -124,10 +154,30 @@ export class Panel {
     if (this.hears?.(a)) return true;
     if (this.back && (a === 'no' || (a === 'yes' && !n))) return this.back(), true;
     if (!n) return true;
-    if (a === 'up' || a === 'down') this.to((this.sel + (a === 'up' ? n - 1 : 1)) % n);
-    if ((a === 'left' || a === 'right') && this.choices[this.sel].value) this.turn(a === 'left' ? -1 : 1);
+    if (this.keep && a === 'yes') return this.keep.does(), true;
+    if (this.grid && /^(up|down|left|right)$/.test(a)) this.to(this.beside(a)), this.buttons[this.sel].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    else if (a === 'up' || a === 'down') this.to((this.sel + (a === 'up' ? n - 1 : 1)) % n);
+    if ((a === 'left' || a === 'right') && this.choices[this.sel].value && !this.choices[this.sel].off) this.turn(a === 'left' ? -1 : 1);
     if (a === 'yes' && performance.now() - this.since > this.wait) this.choices[this.sel].value ? this.turn(1) : this.choices[this.sel].off || this.choices[this.sel].does();
     return false;
+  }
+  /** From the one it is on, the nearest that way: straight ahead, if there is any, or aside; up or down, past the last, round to the other end. */
+  private beside(a: string): number {
+    this.buttons[this.sel].scrollIntoView({ block: 'nearest' }); // (there at once, if its list was still on its way)
+    const { sel, buttons } = this, flat = a === 'left' || a === 'right', way = a === 'left' || a === 'up' ? -1 : 1, pane = (b: HTMLElement) => (b.parentElement === buttons[sel].parentElement ? null : b.parentElement!.getBoundingClientRect());
+    const box = (b: HTMLElement) => { const r = b.getBoundingClientRect(); return flat ? [r.left, r.width, r.top, r.height] : [r.top, r.height, r.left, r.width]; }, [at, long, side, wide] = box(buttons[sel]);
+    const all = buttons.flatMap((b, i) => {
+      const [p, l, q, w] = box(b), on = (p + l / 2 - at - long / 2) * way, gap = Math.max(0, q - side - wide, side - q - w), seen = pane(b), mid = b.getBoundingClientRect().top + b.offsetHeight / 2;
+      // (nor one that is scrolled out of sight, from out of there)
+      return i === sel || (seen && (mid < seen.top || mid > seen.bottom)) || (!flat && gap > innerWidth * 0.12) || Math.abs(on) < Math.min(l, long) * 0.4 ? [] : [{ i, on, gap, far: gap * 3 + Math.abs(q + w / 2 - side - wide / 2) * 0.2, here: !seen }];
+    }), on = all.filter((x) => x.on > 0), straight = on.filter((x) => x.gap < 1), best = (some: typeof all) => some.reduce((x, y) => (y.on + y.far < x.on + x.far ? y : x)).i;
+    // (those of its own list first: scrolled, the next one may be further than what is over the list)
+    const near = straight.filter((x) => x.here);
+    return near.length ? best(near) : straight.length ? best(straight) : on.length ? best(on) : flat || !all.length ? sel : best(all);
+  }
+  /** How far down the one it is on is, in choices of a plain sheet. */
+  get down(): number {
+    return this.grid ? 2 : this.sel;
   }
   /** Straight to the one with that key. */
   press(key: string): void {

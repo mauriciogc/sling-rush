@@ -1,11 +1,12 @@
 // Another course while the game goes on: its ground from another thread (ground.ts), and the rest a little each frame.
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import type { Recipe } from '../sim/pieces.ts';
 import { Race } from '../sim/race.ts';
-import { laying, type Course } from '../sim/track.ts';
+import { laying } from '../sim/track.ts';
 import type { Tuning } from '../sim/tuning.ts';
 import { Flume } from './flume.ts';
-import type { Laid } from './ground.ts';
+import type { Asked, Laid, Tried } from './ground.ts';
 import { Scenery } from './scene.ts';
 import { Water } from './water.ts';
 
@@ -30,6 +31,7 @@ export class Loader {
   private work: Generator<'waits' | void, void> | null = null;
   private unseen = false;
   private waste: { dispose: () => void }[] = [];
+  private tries: ((x: Tried) => void)[] = []; // whoever waits for how a recipe comes out, in order
   private tuning: Tuning;
   private players: number;
   private renderer: THREE.WebGLRenderer;
@@ -41,18 +43,23 @@ export class Loader {
     this.players = players;
     this.renderer = renderer;
     this.camera = camera;
-    this.worker.onmessage = ({ data }: MessageEvent<Laid>) => (this.work = this.build(data));
+    this.worker.onmessage = ({ data }: MessageEvent<Laid | Tried>) => ('recipe' in data ? this.tries.shift()!(data) : (this.work = this.build(data)));
     // (the first time the physics does anything it takes much longer: now, behind the logo, and not on the ramp)
     const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
     world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1]), new Uint32Array([0, 2, 1]), RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES));
     RAPIER.World.restoreSnapshot(world.takeSnapshot()).free();
     world.free();
   }
-  /** That course, or the one of that seed. */
-  ask(which: Course | number): void {
+  /** That course, or the one of that seed or recipe. */
+  ask(which: Asked): void {
     this.place = null;
     this.near = false;
     this.worker.postMessage(which);
+  }
+  /** How a recipe comes out, without loading it. */
+  tried(recipe: Recipe): Promise<Tried> {
+    this.worker.postMessage({ tries: recipe } satisfies Asked);
+    return new Promise((done) => this.tries.push(done));
   }
   /** Its share of a frame, ms, `unseen` = nobody would see the frame come late; once there is nothing to load, what is left of the last course is taken apart. */
   go(ms: number, unseen = false): void {

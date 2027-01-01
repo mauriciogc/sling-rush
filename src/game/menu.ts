@@ -1,22 +1,27 @@
 // The menu: your ball hangs by a hand from a ring, up in a sky of its own; choosing yours, the eight hang from a bar; and to play it lets go, falls on the logo's trail (ramp.ts) and all eight roll down it into the clouds, while luck's course gets ready (loader.ts): they fall out of them onto its start.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Recipe } from '../sim/pieces.ts';
 import { RADIUS, type Ball, type Race } from '../sim/race.ts';
 import { qBasis, scale } from '../sim/vec.ts';
-import type { Fluff, State } from './fluff.ts';
+import { Fluff, type State } from './fluff.ts';
 import { tower } from './fort.ts';
-import { grip, WRIST } from './grip.ts';
+import { grip, gripOn, WRIST } from './grip.ts';
 import { Picks } from './input.ts';
-import { BALL, GO, Panel, SLIDERS, type Choice, type Sheet } from './panel.ts';
+import type { Tried } from './ground.ts';
+import { BALL, cap, GO, Panel, ROAD, SLIDERS, type Choice, type Sheet } from './panel.ts';
 import { adjust, BLOW, shaken, SHOWN } from './settings.ts';
 import { floating } from './place.ts';
 import { lamps, SUN } from './scene.ts';
 import { Ramp } from './ramp.ts';
-import { NAMES, SKINS } from './skin.ts';
+import { NAMES, SKINS, type Skin } from './skin.ts';
+import { dressed, keeps, mine, type Mine, paints } from './mine.ts';
 import { inked, island, painted } from './speed.ts';
 import { FORT, Sky, SPEED } from './toon.ts';
+import { type Use, Yours } from './yours.ts';
 
 const SKIN_KEY = 'racer.ball'; // which of the eight you are, saved in this browser
+const MINE = SKINS.length, ALL = [...SKINS.keys(), MINE]; // the ninth on the bar: the one you paint (mine.ts); never in a friends' room, for now
 /** m from the menu's middle: to the right, up, and ahead. */
 const HOOP = [5.1, 7.6, -7.6], SMALL = 0.62, EYE = [-0.9, 5.2, -16.8], LOOK = [0, 5.2, -6.6], BAR = [0, 42, -34];
 const GIVES = 0.02; // rad the ring gives toward whoever swings from it
@@ -32,11 +37,15 @@ const CLOUDED = 0.42; // s in the clouds at least
 const LANDS = { time: 0.95, high: 34, each: 0.045 };
 const BEHIND = [0, 3.5, -7]; // m from the player to the camera of the race, about to start
 const GAP = 2.6, ROW = 4.6; // m between those that hang from the bar, and between its two rows, where one doesn't fit
+const THICK = 0.17; // m, the bar's radius
+const PULLED = 0.25; // m its arm draws it out to the right
+/** Painting it: m it hangs under the bar and to the left of its hand, m of height the camera sees; how fast it turns round, at most, rad/s; m its hand goes along the bar, off the copper; m the rest get out of the way; and how much thinner the bar gets, or from so close it would be a beam; and how much thicker its arm, to go with that hand as on the ring; s it holds on by none as it changes hands, turning its back (user), and m it drops. */
+const PAINT = { under: 1.28, aside: 0.5, tall: 3.15, turns: 5, along: GAP / 2, clear: 5, thin: 0.2, arm: 1.05, swaps: 0.13, drops: 0.16 };
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
 const clamp = (x: number) => Math.max(0, Math.min(1, x)), smooth = (x: number) => ((x = clamp(x)), x * x * (3 - 2 * x)), ease = (k: number, dt: number) => 1 - Math.exp(-k * dt);
 const facing = (d: THREE.Vector3) => { const z = d.clone().normalize(), x = UP.clone().cross(z).normalize(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z)); };
 
-type Phase = 'off' | 'list' | 'pick' | 'winds' | 'rides' | 'clouds' | 'lands';
+type Phase = 'off' | 'list' | 'pick' | 'paint' | 'winds' | 'rides' | 'clouds' | 'lands';
 
 export class Menu {
   readonly scene = new THREE.Scene();
@@ -46,7 +55,16 @@ export class Menu {
   private panel: Panel;
   private skin = 0; // the one the player is
   private wants = 0; // and the one it is looking at
-  private worn = SKINS.map((_, i) => i); // by character
+  private worn = [...ALL]; // by character, the last being the spare
+  private spare = new Fluff(SKINS[0]); // whoever is left out of the race: only seen on the bar
+  private paint: Mine = mine(); // yours, as it is being painted
+  private spin = { at: 0, to: 0 }; // rad it has turned round, meanwhile
+  private near = 0; // 0..1, how close to being painted it hangs
+  private close: THREE.Mesh; // its hand, from close by: the same as on the ring (user)
+  private grips: THREE.BufferGeometry[]; // that hand from the front, and the other from behind
+  private swap = { behind: false, left: 0, dip: 0 }; // which of them holds it; s left of changing hands, and m it drops meanwhile
+  private wrist: THREE.Vector3; // where its arm ends, from the middle of the bar
+  private round: HTMLElement; // what it is turned round with
   private home = new THREE.Vector3(); // where the player starts, once there is a race
   private rest = new THREE.Quaternion(); // and how it stands there
   private right = new THREE.Vector3(-1, 0, 0); // the menu's own; then, the start's
@@ -63,8 +81,8 @@ export class Menu {
   private stage = new THREE.Group();
   private swing = { at: 0, v: 0 };
   private long = { at: HANGS.long, v: 0 };
-  private dips = SKINS.map(() => 0);
-  private spots = SKINS.map(() => new THREE.Vector3());
+  private dips = ALL.map(() => 0);
+  private spots = ALL.map(() => new THREE.Vector3());
   private from = new THREE.Vector3(); // where it let go
   private glass = false;
   private high = SKINS.map(() => 0);
@@ -81,12 +99,13 @@ export class Menu {
   private picks = new Picks(() => this.on, (a) => this.act(a));
   private root: HTMLElement;
   private fluffs: Fluff[];
-  private plays: (seed?: number) => void;
+  private plays: (which?: number | Recipe) => void;
+  private yours: Yours;
   /** With friends: one more choice, before Ajustes; in a room, what comes up instead of the first choices, and who is taken already and what is done with the one chosen. */
   more: (() => Choice) | null = null;
   room: { opens: (at: number) => void; taken: () => number[]; takes: (skin: number) => void } | null = null;
 
-  constructor(root: HTMLElement, fluffs: Fluff[], plays: (seed?: number) => void) {
+  constructor(root: HTMLElement, fluffs: Fluff[], plays: (which?: number | Recipe) => void, tried: (r: Recipe) => Promise<Tried>) {
     this.root = root;
     this.fluffs = fluffs;
     this.plays = plays;
@@ -96,16 +115,26 @@ export class Menu {
     this.level.copy(this.ring.quaternion);
     this.ring.scale.setScalar(SMALL); // (than those of the course: user)
     // (so long that its ends are never seen)
-    const bar = mergeGeometries([inked(new THREE.CylinderGeometry(0.17, 0.17, 125, 10).rotateZ(Math.PI / 2), 'ivory'), ...Array.from({ length: 23 }, (_, i) => (i - 11) * 2 * GAP).map((x) => inked(new THREE.CylinderGeometry(0.24, 0.24, 0.5, 10).rotateZ(Math.PI / 2).translate(x, 0, 0), 'copper'))]);
+    const bar = mergeGeometries([inked(new THREE.CylinderGeometry(THICK, THICK, 125, 10).rotateZ(Math.PI / 2), 'ivory'), ...Array.from({ length: 23 }, (_, i) => (i - 11) * 2 * GAP).map((x) => inked(new THREE.CylinderGeometry(0.24, 0.24, 0.5, 10).rotateZ(Math.PI / 2).translate(x, 0, 0), 'copper'))]);
     this.bars = [0, 1].map(() => new THREE.Mesh(bar, painted(SPEED.shade)));
     for (const x of this.bars) x.quaternion.copy(facing(this.ahead));
-    this.stage.add(this.ring, ...this.bars);
+    const { hand, back, wrist } = gripOn(THICK * (1 - PAINT.thin));
+    this.wrist = wrist;
+    this.grips = [hand, back];
+    this.close = new THREE.Mesh(hand, this.spare.rubber);
+    this.close.quaternion.copy(facing(this.ahead.clone().negate()));
+    this.stage.add(this.ring, this.close, ...this.bars);
     this.scene.add(this.stage, this.ramp.group, this.sky.mesh, ...this.isles());
 
-    root.innerHTML = `<div class="who"></div><div class="mist">${'<i></i>'.repeat(9)}</div>`;
+    root.innerHTML = `<div class="who"></div><div class="mist">${'<i></i>'.repeat(9)}</div><div class="round"><svg viewBox="0 0 240 44"><path d="M4 4L34 1 29 10Q120 42 211 10L206 1 236 4 221 31 216 20Q120 56 24 20L19 31z"/></svg><button tabindex="-1">${cap('G', 'X')}Girar</button></div>`;
     this.panel = new Panel(root);
+    this.yours = new Yours(this.panel, tried);
     this.who = root.querySelector('.who')!;
+    this.round = root.querySelector('.round')!;
+    this.round.querySelector('button')!.onclick = () => this.act('turn');
+    // (dragged, it turns round with the finger)
     root.onpointermove = (e) => {
+      if (this.phase === 'paint' && e.buttons && !(e.target as Element).closest('button')) this.spin.at = this.spin.to += e.movementX * 0.012;
       const x = this.phase === 'pick' ? this.nearest(e) : null;
       if (x !== null && this.free(x)) this.wants = x;
     };
@@ -113,9 +142,13 @@ export class Menu {
       const x = this.phase === 'pick' ? this.nearest(e) : null;
       if (x !== null && this.free(x)) (this.wants = x), this.act('yes');
     };
-    this.wear(this.own);
+    this.wear(this.alone);
   }
-  /** The one you were last, by yourself. */
+  /** The one you were last, by yourself: also yours. */
+  get alone(): number {
+    return mine().on ? MINE : this.own;
+  }
+  /** Of the eight, the last you were. */
   get own(): number {
     const saved = Number(localStorage.getItem(SKIN_KEY));
     return SKINS[saved] ? saved : 0;
@@ -144,7 +177,7 @@ export class Menu {
     this.home.set(0, 0, 0);
     this.ramp.reset();
     this.stage.visible = this.cam.cut = true;
-    for (const x of this.fluffs) x.dye(null), this.scene.add(x.root, x.stretched);
+    for (const x of this.hung) x.dye(null), this.scene.add(x.root, x.stretched);
     // (it has just got there: a good swing)
     this.swing = { at: -1.2, v: 0 };
   }
@@ -173,32 +206,35 @@ export class Menu {
   }
 
   /** Lets go, and off: also straight from the end of a race. */
-  play(seed?: number): void {
+  play(which?: number | Recipe): void {
     // (from the balls on the bar, the camera doesn't wait to come down)
     if (this.phase === 'pick') this.cam.cut = true;
     for (const x of this.fluffs) x.dye(null);
     this.swing.v = -3.4;
     this.fluffs[0].feel('effort', WINDS + 0.1);
     this.show('winds');
-    this.plays(seed);
+    this.plays(which);
   }
   private show(p: Phase, at = 0): void {
-    if (this.phase === 'pick') for (const x of this.fluffs) x.dye(null);
+    if (this.phase === 'pick') for (const x of this.hung) x.dye(null);
     this.phase = p;
+    this.yours.shuts();
     if (p === 'list') this.room ? this.room.opens(at) : this.list(at);
     else this.panel.close();
     this.since = 0;
     if (p !== 'list') this.root.classList.remove('list');
-    for (const x of ['pick', 'winds'] as const) this.root.classList.toggle(x, p === x);
+    for (const x of ['pick', 'paint', 'winds'] as const) this.root.classList.toggle(x, p === x);
     this.root.classList.toggle('clouds', p === 'clouds');
     this.fluffs.forEach((x, i) => (x.root.visible = x.stretched.visible = !i || (p !== 'list' && p !== 'winds')));
-    this.bars.forEach((b) => (b.visible = p === 'pick'));
+    this.spare.root.visible = this.spare.stretched.visible = (p === 'pick' || p === 'paint') && !this.room;
+    this.bars.forEach((b) => (b.visible = p === 'pick' || p === 'paint'));
+    if (p !== 'pick' && p !== 'paint') (this.close.visible = false), (this.near = 0);
   }
   /** The first choices, under the logo; `at` = the one it opens on. */
   list(at = 0): void {
     const more = this.more ? [this.more()] : [];
     this.root.classList.add('list');
-    this.panel.open({ at, choices: [{ text: 'Jugar', icon: GO, does: () => this.play() }, { text: 'Elegir bola', icon: BALL, does: () => this.picking() }, ...more, { text: 'Ajustes', icon: SLIDERS, does: () => (this.root.classList.remove('list'), adjust(this.panel, () => this.list(2 + more.length), () => (this.shows = SHOWN))) }] });
+    this.panel.open({ at, choices: [{ text: 'Jugar', icon: GO, does: () => this.play() }, { text: 'Tu carrera', icon: ROAD, does: () => this.making({ text: 'Jugar', icon: GO, takes: (r) => this.play(r), leaves: () => this.list(1) }) }, { text: 'Elegir bola', icon: BALL, does: () => this.picking() }, ...more, { text: 'Ajustes', icon: SLIDERS, does: () => (this.root.classList.remove('list'), adjust(this.panel, () => this.list(3 + more.length), () => (this.shows = SHOWN))) }] });
   }
   /** What the friends' screens put in its place, without the logo; `again` = the one there is, changed. */
   sheet(x: Sheet, again = false): void {
@@ -210,12 +246,46 @@ export class Menu {
   renew(): void {
     if (this.phase === 'list' && this.root.classList.contains('list')) this.list(this.panel.sel);
   }
+  /** The screen to make a course of your own, and what is done with it. */
+  making(use: Use): void {
+    this.root.classList.remove('list');
+    this.yours.opens(use);
+  }
   picking(): void {
     this.wants = this.skin;
     this.show('pick');
   }
+  /** The camera goes up to yours, and the panel comes in with what it is painted with. */
+  private painting(): void {
+    this.paint = mine();
+    this.spin = { at: 0, to: 0 };
+    this.swap.left = -1;
+    this.show('paint');
+    this.repaint();
+    paints(this.panel, this.paint, {
+      changes: () => this.repaint(), // (it stays as they left it, from the front or from behind, and never rolls in here: from so close it made the user dizzy)
+      back: () => ((this.paint = mine()), this.repaint(), this.show('pick')),
+      keep: () => (keeps({ ...this.paint, on: true }), this.wear(MINE), this.show('list')),
+    });
+  }
+  private repaint(): void {
+    const s = this.of(MINE);
+    this.hung[this.worn.indexOf(MINE)].dress(s);
+    for (const [name, c] of [['body', s.base], ['cheek', s.cheek], ['second', s.second ?? s.base]] as const) this.root.style.setProperty(`--${name}`, `#${c.toString(16).padStart(6, '0')}`);
+  }
+  private of(skin: number): Skin {
+    return SKINS[skin] ?? dressed(this.paint);
+  }
+  /** All that hang from the bar, by character. */
+  private get hung(): Fluff[] {
+    return [...this.fluffs, this.spare];
+  }
+  /** How many there are to choose from. */
+  private get count(): number {
+    return this.room ? SKINS.length : ALL.length;
+  }
   private free(skin: number): boolean {
-    return !this.room?.taken().includes(skin);
+    return skin < this.count && !this.room?.taken().includes(skin);
   }
   /** Who is which, the player first. */
   dress(skins: number[]): void {
@@ -227,24 +297,36 @@ export class Menu {
     if (a === 'start') a = 'yes';
     if (this.phase === 'list') this.panel.act(a);
     else if (this.phase === 'pick') {
-      const n = SKINS.length, step = a === 'left' ? -1 : a === 'right' ? 1 : this.rows > 1 && (a === 'up' || a === 'down') ? n / 2 : 0;
+      const n = this.count, step = a === 'left' ? -1 : a === 'right' ? 1 : this.rows > 1 && (a === 'up' || a === 'down') ? Math.ceil(n / 2) : 0;
       // (past those somebody else is; in two rows, the one above or below, or the next)
       for (let i = 0, next = this.wants; step && i < n; i++) if (this.free((next = (next + (i && Math.abs(step) > 1 ? 1 : step) + n) % n))) { this.wants = next; break; }
+      if (a === 'yes' && this.wants === MINE) return this.painting();
+      if (a === 'yes' && !this.room) keeps({ ...mine(), on: false });
       if (a === 'yes') this.wear(this.wants), localStorage.setItem(SKIN_KEY, String(this.skin)), this.room?.takes(this.skin);
-      if (a === 'yes' || a === 'no') this.show('list', a === 'no' ? 1 : 0);
+      if (a === 'yes' || a === 'no') this.show('list', a === 'no' ? (this.room ? 1 : 2) : 0); // (back on "Elegir bola")
+    } else if (this.phase === 'paint') {
+      if (a === 'turn') this.spin.to += Math.PI;
+      else this.panel.act(a);
     }
   }
   /** The player is that one from now on; whoever was, gets the player's. */
   wear(skin: number): void {
-    const other = this.worn.indexOf(skin);
-    [this.worn[0], this.worn[other]] = [skin, this.worn[0]];
-    for (const i of [0, other]) this.fluffs[i].dress(SKINS[this.worn[i]]);
+    const { worn } = this, swap = (i: number, j: number) => ([worn[i], worn[j]] = [worn[j], worn[i]]);
+    swap(0, worn.indexOf(skin));
+    // (yours never races against you; and while you are it, the one most like it stays out)
+    swap(MINE, worn.indexOf(skin === MINE ? this.twin : MINE));
+    this.hung.forEach((x, i) => x.dress(this.of(worn[i])));
     this.skin = skin;
+  }
+  /** Of the eight, the closest in colour to yours. */
+  private get twin(): number {
+    const c = new THREE.Color(this.of(MINE).base), x = new THREE.Color(), far = SKINS.map((s) => (x.setHex(s.base), Math.hypot(x.r - c.r, x.g - c.g, x.b - c.b)));
+    return far.indexOf(Math.min(...far));
   }
   /** The one on the bar under the pointer. */
   private nearest(e: MouseEvent): number | null {
     if (!this.camera) return null;
-    const far = this.spots.map((p) => { const q = p.clone().project(this.camera!); return Math.hypot(((q.x + 1) / 2) * innerWidth - e.clientX, ((1 - q.y) / 2) * innerHeight - e.clientY); }), best = far.indexOf(Math.min(...far));
+    const far = this.spots.slice(0, this.count).map((p) => { const q = p.clone().project(this.camera!); return Math.hypot(((q.x + 1) / 2) * innerWidth - e.clientX, ((1 - q.y) / 2) * innerHeight - e.clientY); }), best = far.indexOf(Math.min(...far));
     const next = this.spots[0].clone().project(this.camera).x - this.spots[1].clone().project(this.camera).x;
     return far[best] < Math.abs(next) * innerWidth * 0.3 ? best : null;
   }
@@ -269,7 +351,7 @@ export class Menu {
     return this.aspect < 1.5 ? 2 : 1;
   }
   private pose(i: number, dt: number, at: THREE.Vector3, heading: THREE.Quaternion, more: Partial<State>): void {
-    this.fluffs[i].update(dt, {
+    this.hung[i].update(dt, {
       at, heading, roll: 0, speed: 0, rise: 0, aside: 0, grounded: false, crushed: false, loose: true, act: 'roll', by: null, rail: 0, won: false, time: this.time + i * 1.7, size: 1, turbo: { left: 0, waits: false }, bubble: 0,
       clock: { due: 0, left: 0, rate: 1 }, gum: { due: 0, from: null, left: 0, high: 0 }, fuse: 0, room: 1, tight: { side: 1, up: 1 }, ...more });
   }
@@ -279,7 +361,7 @@ export class Menu {
     this.time += dt;
     this.since += dt;
     this.picks.pad(true);
-    if (this.phase === 'pick') this.hang(dt);
+    if (this.phase === 'pick' || this.phase === 'paint') this.hang(dt);
     else if (this.phase === 'lands') this.land(dt);
     else if (this.phase === 'rides' || this.phase === 'clouds') this.ride(dt, ready);
     else this.dangle(dt);
@@ -288,7 +370,7 @@ export class Menu {
     if (!this.apart) return;
     this.sky.update(this.time, SPEED, 0);
     for (const { blades, pace } of this.mills) blades.rotation.z = this.time * pace;
-    this.sun.target.position.copy(this.phase === 'pick' ? this.spots[3] : this.pos);
+    this.sun.target.position.copy(this.phase === 'pick' ? this.spots[3] : this.phase === 'paint' ? this.spots[MINE] : this.pos);
     this.sun.position.copy(this.sun.target.position).add(SUN);
   }
 
@@ -298,14 +380,14 @@ export class Menu {
     swing.v += (-9 * (swing.at - HANGS.rest) - (playing ? 0 : 1.1) * swing.v) * dt;
     swing.at += swing.v * dt;
     if (!playing) swing.v += 0.5 * Math.cos(this.time * 3) * dt; // (never quite still)
-    long.v += (38 * (HANGS.long + HANGS.more * this.panel.sel * +!playing - long.at) - 7 * long.v) * dt;
+    long.v += (38 * (HANGS.long + HANGS.more * this.panel.down * +!playing - long.at) - 7 * long.v) * dt;
     long.at += long.v * dt;
     this.ring.quaternion.copy(this.level).multiply(this.turn.setFromAxisAngle(Z, GIVES * swing.v));
     this.fist.updateWorldMatrix(true, false);
     this.fist.localToWorld(hold.copy(WRIST));
     pos.copy(hold).addScaledVector(this.right, Math.sin(swing.at) * long.at).addScaledVector(UP, -Math.cos(swing.at) * long.at).addScaledVector(this.ahead, -0.5);
     // it looks at what you choose, and now and then at you
-    const you = playing || this.time % 7 > 5.2, want = you ? this.cam.at.clone() : this.cam.at.clone().lerp(pos, 0.35).addScaledVector(this.right, -3.4).setY(pos.y + 0.8 - this.panel.sel * 1.6);
+    const you = playing || this.time % 7 > 5.2, want = you ? this.cam.at.clone() : this.cam.at.clone().lerp(pos, 0.35).addScaledVector(this.right, -3.4).setY(pos.y + 0.8 - this.panel.down * 1.6);
     look.lerp(want.sub(pos).normalize(), ease(8, dt));
     this.pose(0, dt, pos, facing(look).multiply(new THREE.Quaternion().setFromAxisAngle(Z, swing.at * 0.5)), {});
     if (!playing) x.feel(you ? 'win' : 'jump', 0.1);
@@ -315,23 +397,42 @@ export class Menu {
     if (playing && this.since > WINDS) this.from.copy(pos), this.cam.left.copy(this.cam.at), this.cam.was.copy(this.cam.to), this.fell.fill(false), this.show('rides'), x.kick(-12), x.feel('win', RIDE.falls);
   }
 
-  /** From the bar, or two, the eight of them. */
+  /** m to the right, on its bar, that one hangs. */
+  private place(skin: number): number {
+    const each = Math.ceil(this.count / this.rows), on = skin < each ? each : this.count - each;
+    return ((skin % each) - (on - 1) / 2) * GAP;
+  }
+  /** Which way yours goes along it to be painted, and how far: away from the copper. */
+  private get along(): number {
+    return this.rows > 1 ? -PAINT.along : PAINT.along;
+  }
+  /** From the bar, or two, the eight of them, and yours. */
   private hang(dt: number): void {
-    const { rows } = this, each = SKINS.length / rows;
-    this.bars.forEach((b, row) => ((b.visible = row < rows), this.put([BAR[0], BAR[1] - row * ROW, BAR[2]], b.position)));
+    const { rows, spin } = this, each = Math.ceil(this.count / rows), paints = this.phase === 'paint';
+    this.near += (+paints - this.near) * ease(7, dt);
+    spin.at += Math.max(-PAINT.turns, Math.min(PAINT.turns, ((paints ? spin.to : Math.round(spin.at / Math.PI / 2) * Math.PI * 2) - spin.at) * 7)) * dt;
+    this.bars.forEach((b, row) => ((b.visible = row < rows), this.put([BAR[0], BAR[1] - row * ROW, BAR[2]], b.position), b.scale.set(1, 1 - PAINT.thin * this.near, 1 - PAINT.thin * this.near)));
+    const { swap } = this, c = Math.cos(spin.at);
+    if (swap.behind ? c > 0.15 : c < -0.15) (swap.behind = !swap.behind), (swap.left = PAINT.swaps), (this.close.geometry = this.grips[+swap.behind]);
+    swap.left -= dt;
+    swap.dip += ((swap.left > 0 ? PAINT.drops : 0) - swap.dip) * ease(16, dt);
+    this.close.visible = this.near > 0.5 && swap.left < -0.05; // (once the arm has got there)
     // (somebody took it meanwhile)
     if (!this.free(this.wants)) this.wants = SKINS.map((_, i) => (this.wants + i) % SKINS.length).find((x) => this.free(x))!;
-    this.fluffs.forEach((x, i) => {
-      const skin = this.worn[i], free = this.free(skin), on = skin === this.wants, row = Math.floor(skin / each), t = this.time;
+    this.hung.forEach((x, i) => {
+      if (this.worn[i] >= this.count) return;
+      const skin = this.worn[i], near = skin === MINE ? this.near : 0, free = this.free(skin), on = skin === this.wants, row = Math.floor(skin / each), t = this.time;
       this.dips[skin] += ((on ? 1 : 0) - this.dips[skin]) * ease(9, dt);
-      const s = Math.sin(t * 1.7 + skin * 0.9) * 0.1, hook = this.put([(skin % each) * GAP - ((each - 1) / 2) * GAP, BAR[1] - row * ROW, BAR[2]]);
-      const at = this.spots[skin].copy(hook).addScaledVector(this.right, Math.sin(s) * 2).addScaledVector(UP, -1.9 - this.dips[skin] * 0.75).addScaledVector(this.ahead, -this.dips[skin] * 1.6);
-      this.pose(i, dt, at, facing(this.ahead.clone().negate().addScaledVector(this.right, -s).addScaledVector(UP, on ? 0.05 : -0.1)), {});
+      const s = Math.sin(t * 1.7 + skin * 0.9) * 0.1, hook = this.put([this.place(skin) + (skin === MINE ? near * this.along : -this.near * PAINT.clear), BAR[1] - row * ROW, BAR[2]]);
+      const at = this.spots[skin].copy(hook).addScaledVector(this.right, Math.sin(s) * 2 * (1 - near * 0.6) - PAINT.aside * near).addScaledVector(UP, THREE.MathUtils.lerp(-1.9 - this.dips[skin] * 0.75, -PAINT.under, near) - near * swap.dip).addScaledVector(this.ahead, -this.dips[skin] * THREE.MathUtils.lerp(1.6, 0.45, near));
+      this.pose(i, dt, at, facing(this.ahead.clone().negate().addScaledVector(this.right, -s).addScaledVector(UP, on ? 0.05 : -0.1)).multiply(this.turn.setFromAxisAngle(UP, skin === MINE ? spin.at : 0)), {});
+      if (skin === MINE) (this.close.material = x.rubber), this.close.position.copy(hook);
       x.dye(free ? null : ASLEEP);
-      x.feel(on ? 'win' : free ? 'calm' : 'drowsy', 0.1);
-      x.arm(dt, hook, 1);
+      x.feel(near > 0.5 ? 'jump' : on ? 'win' : free ? 'calm' : 'drowsy', 0.1);
+      if (skin === MINE && this.close.visible) hook.add(this.hold.copy(this.wrist).applyQuaternion(this.close.quaternion));
+      x.arm(dt, skin === MINE && swap.left > 0 ? null : hook, skin === MINE && swap.behind ? 0 : 1, skin === MINE && this.close.visible, skin === MINE && this.close.visible ? PAINT.arm : 1); // (the one at the right of the screen)
     });
-    this.who.textContent = NAMES[this.wants];
+    this.who.textContent = NAMES[this.wants] ?? 'La tuya';
   }
 
   /** How far the trail has got, `t` s after it lets go: out of the logo, first; then, ahead of whoever comes. */
@@ -389,9 +490,14 @@ export class Menu {
     const at = new THREE.Vector3(), to = new THREE.Vector3();
     if (this.phase === 'pick') {
       // (as far back as they need)
-      const { rows } = this, wide = (SKINS.length / rows) * GAP + 1.2, tall = 6.4 + (rows - 1) * ROW, tan = Math.tan(THREE.MathUtils.degToRad(20)), far = Math.max(tall / 2 / tan, wide / 2 / tan / c.aspect), mid = BAR[1] - 1.9 - ((rows - 1) * ROW) / 2;
+      const { rows } = this, wide = Math.ceil(this.count / rows) * GAP + 2, tall = 6.4 + (rows - 1) * ROW, tan = Math.tan(THREE.MathUtils.degToRad(20)), far = Math.max(tall / 2 / tan, wide / 2 / tan / c.aspect), mid = BAR[1] - 1.9 - ((rows - 1) * ROW) / 2;
       this.put([0, mid + 0.4, BAR[2] - far], at), this.put([0, mid - 0.4, BAR[2]], to);
       (fov = 40), (soft = 6);
+    } else if (this.phase === 'paint') {
+      // (in the middle of what the panel leaves, all of it, also in a narrow window)
+      const u = Math.min(innerHeight / 100, innerWidth * 0.006), tall = Math.max(PAINT.tall, (2.3 * innerHeight) / (innerWidth - 80 * u)), far = tall / 2 / Math.tan(THREE.MathUtils.degToRad(15)), x = this.place(MINE) + this.along - PAINT.aside + PULLED - ((80 * u) / innerWidth) * (tall / 2) * c.aspect, y = BAR[1] - (this.rows - 1) * ROW - PAINT.under + 0.14;
+      this.put([x, y, BAR[2] - far], at), this.put([x, y, BAR[2]], to);
+      (fov = 30), (soft = 7);
     } else if (this.phase === 'rides' || this.phase === 'clouds') {
       // (from where it was, round to behind the ball)
       const k = smooth(this.ran / 0.85), s = this.metre(this.ran), on = this.ramp.at(s - 8.5, 0, 4.4), to1 = this.ramp.at(s + 7, 0, 1).p;
@@ -422,6 +528,10 @@ export class Menu {
     c.position.x += j(), c.position.y += j(), c.position.z += j();
     c.lookAt(cam.to);
     c.updateProjectionMatrix();
+    if (this.phase !== 'paint') return;
+    c.updateMatrixWorld();
+    to.copy(this.spots[MINE]).addScaledVector(UP, -RADIUS * 1.06).addScaledVector(this.right, PULLED / 2).project(c);
+    this.round.style.transform = `translate(${((to.x + 1) / 2) * innerWidth}px, ${((1 - to.y) / 2) * innerHeight}px)`;
   }
   private move(c: THREE.PerspectiveCamera, at: THREE.Vector3, to: THREE.Vector3, fov: number, soft: number, dt: number): void {
     const { cam } = this, k = cam.cut ? 1 : ease(soft, dt);

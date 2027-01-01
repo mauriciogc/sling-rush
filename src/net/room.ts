@@ -1,4 +1,5 @@
 // A room: up to eight seats, who is which ball, its course, who moves the rivals and when it starts; and what each one says handed to the rest. It knows nothing of the game, nor of where it runs (src/cloud/).
+import type { Recipe } from '../sim/pieces.ts';
 import { LEAST, SEATS, START, type Asks, type Tells } from './talk.ts';
 
 const BEAT = { every: 1000, dead: 10000, race: 4000 }; // ms between looks at who is still there; with nothing heard, or in a race nothing said of its ball, gone
@@ -11,8 +12,8 @@ const luck = () => 1 + Math.floor(Math.random() * 999999);
 
 /** The way to a page. */
 export interface Line { send(text: string): void; close(): void }
-/** What it asks of where it runs: `idle` = ms with nobody doing anything before it closes, `tries` = whether a delay can be made up, `may` = whether there is a race left today, `shuts` = it has closed. */
-export interface Rules { idle: number; tries: boolean; may: () => Promise<boolean>; shuts: () => void }
+/** What it asks of where it runs: `idle` = ms with nobody doing anything before it closes, `tries` = whether a delay can be made up, `may` = whether there is a race left today, `sound` = that, if it is a good recipe, `shuts` = it has closed. */
+export interface Rules { idle: number; tries: boolean; may: () => Promise<boolean>; sound: (x: unknown) => Recipe | null; shuts: () => void }
 /** What a page does to its room, once in it. */
 export interface Seat { hears: (raw: unknown) => void; leaves: () => void }
 
@@ -25,6 +26,7 @@ export class Room {
   private had: string[] = Array(SEATS).fill(''); // who was the last in each: it is kept for them while there is another
   private maker = '';
   private seed: number; // the same course every time, for the checks; 0 = luck's
+  private own: { by: string; recipe: Recipe } | null = null; // the course somebody made: raced while they are the host, and still theirs if they come back
   private delay = 0;
   private round = 0;
   private stage: 'room' | 'loading' | 'landing' | 'race' = 'room';
@@ -109,9 +111,14 @@ export class Room {
     if (x.kind === 'balls') for (const p of all) if (p !== me && p.racing && me.racing) this.tell(p, x);
     if (x.kind === 'skin' && !me.racing && this.free(x.skin)) (me.skin = x.skin), this.who();
     if (x.kind === 'set') (me.set = !!x.on), this.who();
+    if (x.kind === 'own' && hosts && this.stage === 'room') {
+      const recipe = this.rules.sound(x.recipe);
+      this.own = recipe && { by: me.who, recipe };
+      this.who();
+    }
     if (x.kind === 'begin' && this.can(me) && !this.asking) {
       this.asking = true;
-      this.rules.may().then((yes) => (yes ? this.can(me) && this.begins() : this.all({ kind: 'spent' })), (e) => console.error(e)).finally(() => (this.asking = false));
+      this.rules.may().then((yes) => (yes ? this.can(me) && this.begins(me) : this.all({ kind: 'spent' })), (e) => console.error(e)).finally(() => (this.asking = false));
     }
     if (x.kind === 'back' && hosts && this.stage === 'race') {
       for (const p of all) (p.racing = false), (p.set = false), (p.said = Infinity);
@@ -127,11 +134,15 @@ export class Room {
     const all = this.seats.filter((p) => p !== null);
     return me === this.host() && all.length >= LEAST && (this.stage === 'race' || (this.stage === 'room' && all.every((p) => p.set)));
   }
-  private begins(): void {
+  /** The course `p` made, if any. */
+  private made(p: Person | undefined): Recipe | null {
+    return p && this.own?.by === p.who ? this.own.recipe : null;
+  }
+  private begins(host: Person): void {
     for (const p of this.seats) if (p) (p.racing = true), (p.at = 'loading'), (p.said = Infinity);
     this.stage = 'loading';
     this.who();
-    this.all({ kind: 'course', round: ++this.round, seed: this.seed || luck() });
+    this.all({ kind: 'course', round: ++this.round, which: this.made(host) ?? (this.seed || luck()) });
     const { round } = this;
     if (this.late) clearTimeout(this.late);
     this.late = setTimeout(() => { if (this.round === round) for (const p of this.seats) if (p?.racing && p.at !== 'ready') this.cuts(p); }, LOADS);
@@ -156,7 +167,7 @@ export class Room {
   private who(): void {
     const rest = SKINS.filter((x) => this.free(x)), skins = this.seats.map((x) => x?.skin ?? rest.shift()!);
     const which = (is: (x: Person) => boolean) => this.seats.flatMap((x, i) => (x && is(x) ? [i] : [])), host = this.host();
-    this.all({ kind: 'who', people: which(() => true), set: which((x) => x.set), racing: which((x) => x.racing), host: host ? this.seats.indexOf(host) : -1, skins });
+    this.all({ kind: 'who', people: which(() => true), set: which((x) => x.set), racing: which((x) => x.racing), host: host ? this.seats.indexOf(host) : -1, skins, own: this.made(host)?.parts.length ?? 0 });
   }
   private all(x: Tells): void {
     for (const p of this.seats) if (p) this.tell(p, x);

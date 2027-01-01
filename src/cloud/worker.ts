@@ -1,6 +1,7 @@
 // The rooms out there, on Cloudflare: the door (this file's `fetch`; everything else is the built game, dist/), the desk (which rooms are open, the password, the races of the day) and, one object each, the rooms (net/room.ts). Its numbers and how it is put up: wrangler.jsonc. The password is a secret of the server (ROOMS_KEY), never in the page nor the repo.
 import { DurableObject } from 'cloudflare:workers';
 import { Room } from '../net/room.ts';
+import { recipeOf } from '../sim/courses.ts';
 import { LETTERS, LONG, PATH, type Door, type Made, type Tells, type Wants } from '../net/talk.ts';
 
 interface Env {
@@ -129,6 +130,7 @@ export class RoomObject extends DurableObject<Env> {
       idle: Number(this.env.IDLE_MINUTES) * 60000,
       tries: !!this.env.ROOMS_TRY,
       may: () => this.env.DESK.getByName('desk').races(),
+      sound: recipeOf,
       shuts: () => this.ctx.waitUntil(this.closes()),
     });
   }

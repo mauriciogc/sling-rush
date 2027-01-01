@@ -47,7 +47,7 @@ import { lured } from './lures.ts';
 import { FLUME_R, TORRENT, torrent, torrentKind, TORRENTS, torrents } from './torrent.ts';
 import { CROSSINGS, crossingKind, crossings, lanes, TRAFFIC } from './traffic.ts';
 import { swell, swellKind, SWELLS, swells, WAVES } from './waves.ts';
-import { cut, draw, join, type Maker, type Piece } from './pieces.ts';
+import { cook, cut, draw, join, type Maker, type Piece, type Recipe, sound } from './pieces.ts';
 import { HELIX_LEN, type Course, type Placed, type TrapIn } from './track.ts';
 
 const pins: Placed<TrapIn>[] = [];
@@ -586,3 +586,8 @@ const isYarn = (by: Over | Yarn): by is Yarn => (YARNS as readonly string[]).inc
 export const holedInto = (name: string, seed: number, to: string, by?: Over | Yarn): Course => join(`${name} ${seed} > ${to}`, SECTIONS.filter((x) => x.name !== to).flatMap((x) => (x.name !== name ? [x.make(0)] : [!by ? swallowed(x.make(seed)) : isYarn(by) ? spun(x.make(seed), by, seed) : lifted(x.make(seed), by), SECTIONS.find((y) => y.name === to)!.make(0)])));
 /** A course by its seed: which sections, in what order, and the seed of each. */
 export const drawn = (seed: number, n = 10): Course => draw(seed, SECTIONS.slice(1, -1), n, SECTIONS[0], SECTIONS.at(-1)!);
+/** Those to choose from for one of your own: all but the start and the end, which every course has. */
+export const OFFERED: Maker[] = SECTIONS.slice(1, -1);
+/** A course by its recipe (pieces.ts), and whether something is one. */
+export const cooked = (r: Recipe) => cook(r, OFFERED, SECTIONS[0], SECTIONS.at(-1)!);
+export const recipeOf = (x: unknown): Recipe | null => sound(x, OFFERED);

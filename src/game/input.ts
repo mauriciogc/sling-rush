@@ -76,8 +76,8 @@ export class Controls {
   }
 }
 
-const PICKS: Record<string, string> = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Enter: 'yes', NumpadEnter: 'yes', Space: 'yes', Escape: 'no', Backspace: 'no' };
-/** To choose with, in the menu and the panel: up, down, left, right, yes, no, and the pad's start. */
+const PICKS: Record<string, string> = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Enter: 'yes', NumpadEnter: 'yes', Space: 'yes', Escape: 'no', Backspace: 'no', KeyG: 'turn' };
+/** To choose with, in the menu and the panel: up, down, left, right, yes, no, turn (your ball round, painting it), and the pad's start. */
 export class Picks {
   private pressed = new Set<string>(); // on the pad
   private act: (a: string) => void;
@@ -94,7 +94,7 @@ export class Picks {
   /** Every frame, also with nothing to choose: what was held from before doesn't choose (`on`). */
   pad(on: boolean): void {
     const p = padOn(), b = (i: number) => (p?.buttons[i]?.value ?? 0) > 0.5, [x = 0, y = 0] = p?.axes ?? [];
-    for (const [a, held] of [['up', b(12) || y < -0.5], ['down', b(13) || y > 0.5], ['left', b(14) || x < -0.5], ['right', b(15) || x > 0.5], ['yes', b(0)], ['start', b(9)], ['no', b(1)]] as [string, boolean][]) {
+    for (const [a, held] of [['up', b(12) || y < -0.5], ['down', b(13) || y > 0.5], ['left', b(14) || x < -0.5], ['right', b(15) || x > 0.5], ['yes', b(0)], ['start', b(9)], ['no', b(1)], ['turn', b(2)]] as [string, boolean][]) {
       if (!held) this.pressed.delete(a);
       else if (!this.pressed.has(a)) this.pressed.add(a), on && this.act(a);
     }
