@@ -19,10 +19,11 @@ addEventListener('fetch', (e) => {
   const { request } = e, { origin, pathname } = new URL(request.url), home = new URL(registration.scope);
   if (request.method !== 'GET' || origin !== home.origin) return;
   const name = request.mode !== 'navigate' ? request.url : [home.pathname, `${home.pathname}index.html`].includes(pathname) ? './' : null;
-  if (name) e.respondWith(copy.then((all) => all.match(name, { ignoreVary: true })).then(async (kept) => {
+  if (name) e.respondWith(copy.then(async (all) => {
+    const kept = await all.match(name, { ignoreVary: true });
     if (kept) return kept;
     const answer = await fetch(request);
     if (answer.ok && seen.some((x) => new URL(x, registration.scope).href === request.url)) e.waitUntil(all.put(request, answer.clone()));
     return answer;
-  })));
+  }));
 });
