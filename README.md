@@ -2,6 +2,8 @@
 
 <h1 align="center">Sling Rush</h1>
 
+<p align="center">Español · <a href="docs/en/README.md">English</a></p>
+
 <p align="center"><b>Carreras locas cuesta abajo.</b></p>
 
 <p align="center">Eres una bolita suave, con cara y manitas, y vas en bajada a toda velocidad contra siete rivales.<br>
@@ -62,9 +64,9 @@ Llega antes que los demás. Un golpe solo te atrasa, nunca te saca de la carrera
 
 | | |
 |---|---|
-| [**Mecánicas**](MECANICAS.md) | Los tramos, aros, poderes y conectores, con foto y el porqué de cada uno |
-| [**Tu propio servidor**](SERVIDOR.md) | Para jugar con amigos desde tu compu o desde tu cuenta de Cloudflare |
-| [**Desarrollo**](DESARROLLO.md) | Cómo correrlo, cómo está hecho y qué hace cada archivo |
+| [**Mecánicas**](docs/es/MECANICAS.md) | Los tramos, aros, poderes y conectores, con foto y el porqué de cada uno |
+| [**Tu propio servidor**](docs/es/SERVIDOR.md) | Para jugar con amigos desde tu compu o desde tu cuenta de Cloudflare |
+| [**Desarrollo**](docs/es/DESARROLLO.md) | Cómo correrlo, cómo está hecho y qué hace cada archivo |
 
 ## Licencia
 

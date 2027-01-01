@@ -1,6 +1,8 @@
 # Tu propio servidor
 
-Cómo jugar Sling Rush con amigos sin depender del servidor público. Para conocer el juego, ve el [README](README.md).
+Español · [English](../en/SERVER.md)
+
+Cómo jugar Sling Rush con amigos sin depender del servidor público. Para conocer el juego, ve el [README](../../README.md).
 
 En el juego publicado, crear una sala pide una contraseña; entrar a una, solo su código. Con tu propio servidor, la contraseña la pones tú. Hay dos maneras:
 

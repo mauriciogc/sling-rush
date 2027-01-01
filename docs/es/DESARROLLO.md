@@ -1,6 +1,8 @@
 # Desarrollo
 
-Cómo correr Sling Rush, cómo está hecho y qué hace cada archivo. Para conocer el juego, ve el [README](README.md); sus tramos y poderes, en [Mecánicas](MECANICAS.md).
+Español · [English](../en/DEVELOPMENT.md)
+
+Cómo correr Sling Rush, cómo está hecho y qué hace cada archivo. Para conocer el juego, ve el [README](../../README.md); sus tramos y poderes, en [Mecánicas](MECANICAS.md).
 
 ## Correrlo
 
