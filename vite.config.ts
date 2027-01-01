@@ -111,6 +111,8 @@ const friends: Plugin = {
 export default defineConfig(({ command }) => ({
   define: { __VERSION__: JSON.stringify(command === 'build' ? version : 'dev') },
   base: './',
+  // (the first loading runs the game from a blob: an address relative to the script's own would be none, and it wouldn't start)
+  experimental: { renderBuiltUrl: (file, { hostType }) => (hostType === 'js' ? { runtime: `new URL(${JSON.stringify(file)}, document.baseURI).href` } : { relative: true }) },
   plugins: [loading(), offline, friends],
   server: { port: 5180, strictPort: true, proxy: { [PATH]: { target: `http://127.0.0.1:${ROOMS}`, ws: true } } }, // (5173 is ¡Sí Cabe!'s)
   preview: { port: 5181, strictPort: true, proxy: {} }, // (the files only, no rooms; never dev's: the copy kept there would open instead)
